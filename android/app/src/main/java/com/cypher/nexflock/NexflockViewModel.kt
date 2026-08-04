@@ -37,20 +37,24 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
     private val bridge = NexflockBridge()
     private val feedWriter = NexbaseFeedWriter()
     private val indexer = NexbaseIndexer(scope = viewModelScope)
+    private val store = SessionStore(app)
 
     // BLE + GPS pipelines: created eagerly, started when a session begins.
-    private val catalog: Catalog by lazy {
+    val catalog: Catalog by lazy {
         Catalog.fromStream(app.assets.open("catalog.json"))
     }
     private val gpsPipeline = GpsPipeline(app, ::onLocation)
     private val blePipeline = BlePipeline(app, ::onBleScanResult)
 
-    private val _core = MutableStateFlow(UiState())
+    private val _core = MutableStateFlow(
+        UiState(savedSessions = store.load(),
+            catalogVersion = catalog.version, catalogHash = catalog.hash))
     val uiState: StateFlow<UiState> =
         combine(_core, indexer.state) { s, sync -> s.copy(nexbase = sync) }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, UiState())
+            .stateIn(viewModelScope, SharingStarted.Eagerly, _core.value)
 
     private var stream: Thread? = null
+    private var sessionStartMs: Long = 0L
 
     // --- lifecycle actions ------------------------------------------------
 
@@ -60,7 +64,12 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun startDetect(channels: List<Int> = listOf(1, 6, 11), dwellMs: Int = 400) {
-        _core.update { it.copy(parkChannel = null, busy = true, lastError = null) }
+        sessionStartMs = System.currentTimeMillis()
+        _core.update { it.copy(
+            parkChannel = null, busy = true, lastError = null,
+            detections = emptyList(), unknowns = emptyList(),
+            track = emptyList(), hits = 0, apsSeen = 0,
+        ) }
         startSensors()
         val args = mutableListOf("detect", "--channels")
         channels.forEach { args += it.toString() }
@@ -69,7 +78,12 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun startPark(channel: Int, dwellMs: Int = 400) {
-        _core.update { it.copy(parkChannel = channel, busy = true, lastError = null) }
+        sessionStartMs = System.currentTimeMillis()
+        _core.update { it.copy(
+            parkChannel = channel, busy = true, lastError = null,
+            detections = emptyList(), unknowns = emptyList(),
+            track = emptyList(), hits = 0, apsSeen = 0,
+        ) }
         startSensors()
         stream = bridge.runJson(BackendCommand.json(
             "park", "--channel", channel.toString(),
@@ -91,6 +105,104 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
         _core.update { it.copy(destination = d) }
     }
     fun dismissError() = _core.update { it.copy(lastError = null) }
+    fun openDetail(det: com.cypher.nexflock.ui.state.Detection) {
+        _core.update { it.copy(selectedDetection = det) }
+    }
+    fun closeDetail() = _core.update { it.copy(selectedDetection = null) }
+    fun viewSession(session: SavedSession) {
+        // Show a past session's detections in the Feed/Map screens by
+        // dropping them into state.detections + track under a viewingSession
+        // flag. Overrides the live-session data until the user closes it.
+        _core.update { it.copy(
+            viewingSession = session,
+            detections = session.detections,
+            unknowns = session.unknowns,
+            track = session.track,
+        ) }
+    }
+    fun closeSession() {
+        // Clear the viewed session and restore live state (empty until the
+        // next scan). Kept simple — power users can re-open from Runs.
+        _core.update { it.copy(
+            viewingSession = null,
+            detections = emptyList(), unknowns = emptyList(),
+            track = emptyList(),
+        ) }
+    }
+    fun deleteSession(id: Long) {
+        _core.update { it.copy(savedSessions = store.delete(id)) }
+    }
+    fun dismissExport() = _core.update { it.copy(lastExport = null) }
+
+    // Exports — write to /sdcard/nexflock/exports/ via su (Nexus 5's
+    // WRITE_EXTERNAL_STORAGE doesn't grant sdcard_rw gid, so app-side
+    // FileWriter fails EACCES on this ROM).
+    fun exportKml() = exportText("kml") {
+        com.cypher.nexflock.ui.state.kml(
+            _core.value.detections, _core.value.track) }
+    fun exportGpx() = exportText("gpx") {
+        com.cypher.nexflock.ui.state.gpx(
+            _core.value.detections, _core.value.track) }
+    fun exportJsonl() = exportText("jsonl") {
+        com.cypher.nexflock.ui.state.detectionsJsonl(_core.value.detections) }
+    fun exportCsv() = exportText("csv") {
+        com.cypher.nexflock.ui.state.wigleCsv(_core.value.detections) }
+
+    fun exportPcap() {
+        val src = _core.value.pcap ?: _core.value.viewingSession?.pcap
+            ?: _core.value.savedSessions.firstOrNull()?.pcap
+        if (src == null) {
+            _core.update { it.copy(lastExport = com.cypher.nexflock.ui.state.ExportResult(
+                ok = false, path = "", bytes = 0,
+                message = "no pcap in the current session yet")) }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val ts = System.currentTimeMillis()
+            val result = ExportWriter.copyFromChroot(src, "nexflock-$ts", "pcap")
+            _core.update { it.copy(lastExport = result) }
+        }
+    }
+
+    fun resyncToNexbase() {
+        // "Re-sync to nexbase" — kicks a fresh index run without waiting on
+        // the debounce. Useful after a headless adb session or when the
+        // debounce hasn't fired yet.
+        indexer.flushNow()
+    }
+
+    private fun exportText(ext: String, build: () -> String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ts = System.currentTimeMillis()
+            val result = ExportWriter.writeText("nexflock-$ts", ext, build())
+            _core.update { it.copy(lastExport = result) }
+        }
+    }
+
+    private fun saveCurrentSession(completeEvent: JSONObject) {
+        val s = _core.value
+        if (s.detections.isEmpty() && s.unknowns.isEmpty() && s.track.isEmpty()) {
+            return   // don't clutter history with empty sessions
+        }
+        val saved = SavedSession(
+            id = if (sessionStartMs > 0) sessionStartMs else System.currentTimeMillis(),
+            startedAt = if (sessionStartMs > 0) sessionStartMs else System.currentTimeMillis(),
+            endedAt = System.currentTimeMillis(),
+            catalogVersion = s.catalogVersion.ifEmpty { catalog.version },
+            catalogHash = s.catalogHash.ifEmpty { catalog.hash },
+            channels = s.channels, parkChannel = s.parkChannel,
+            pcap = completeEvent.optStringOrNull("pcap"),
+            detections = s.detections, unknowns = s.unknowns, track = s.track,
+        )
+        val updated = store.add(saved)
+        _core.update { it.copy(savedSessions = updated) }
+    }
+
+    private fun JSONObject.optStringOrNull(key: String): String? {
+        if (!has(key) || isNull(key)) return null
+        val v = optString(key, "")
+        return v.ifEmpty { null }
+    }
 
     private fun startSensors() {
         gpsPipeline.start()
@@ -115,6 +227,7 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
                 "detect_complete", "park_complete" -> {
                     _core.update { reduceUi(it, event) }
                     indexer.flushNow()   // one final sync of this session's hits
+                    saveCurrentSession(event.payload)
                 }
                 "restore_complete" -> {
                     _core.update { reduceUi(it, event) }

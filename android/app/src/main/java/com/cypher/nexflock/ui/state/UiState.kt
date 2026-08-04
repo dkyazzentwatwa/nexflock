@@ -64,6 +64,12 @@ sealed interface NexbaseSyncState {
     data class Failed(val message: String) : NexbaseSyncState
 }
 
+/** Result of the last export attempt — surfaced on ExportScreen as a
+ *  short status line so the user knows where the file landed (or why it
+ *  didn't). */
+data class ExportResult(val ok: Boolean, val path: String, val bytes: Long,
+                         val message: String = "")
+
 // --- top-level state --------------------------------------------------------
 
 data class UiState(
@@ -92,6 +98,11 @@ data class UiState(
     val lastError: String? = null,
     val destination: Destination = Destination.LIVE,
     val nexbase: NexbaseSyncState = NexbaseSyncState.Idle,
+    // Phase 6 additions
+    val savedSessions: List<com.cypher.nexflock.SavedSession> = emptyList(),
+    val selectedDetection: Detection? = null,          // detail overlay
+    val viewingSession: com.cypher.nexflock.SavedSession? = null,
+    val lastExport: ExportResult? = null,              // toast-style status
 ) {
     val locatedCount: Int get() = detections.count { it.located }
     val confirmedCount: Int get() = detections.count { !it.candidate }

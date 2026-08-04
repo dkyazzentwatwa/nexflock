@@ -1,8 +1,9 @@
 package com.cypher.nexflock.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List as ListIcon
 import androidx.compose.material.icons.filled.Fingerprint
@@ -21,9 +22,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cypher.nexflock.NexflockViewModel
+import com.cypher.nexflock.ui.screens.CatalogScreen
+import com.cypher.nexflock.ui.screens.DetailScreen
+import com.cypher.nexflock.ui.screens.DetectionsScreen
+import com.cypher.nexflock.ui.screens.ExportScreen
 import com.cypher.nexflock.ui.screens.LiveScreen
+import com.cypher.nexflock.ui.screens.MapScreen
+import com.cypher.nexflock.ui.screens.SessionsScreen
 import com.cypher.nexflock.ui.state.Destination
 
 @Composable
@@ -52,23 +60,49 @@ fun NexflockApp(vm: NexflockViewModel) {
             }
         },
     ) { padding: PaddingValues ->
-        Surface(Modifier.padding(padding), color = MaterialTheme.colorScheme.background) {
-            when (state.destination) {
-                Destination.LIVE -> LiveScreen(
-                    state = state,
-                    onStart = vm::startDetect,
-                    onPark = vm::startPark,
-                    onStop = vm::stopDetect,
-                    onPreflight = vm::runPreflight,
-                    onDismissError = vm::dismissError,
-                    onOpenDetail = { /* Detail screen lands in Phase 6 */ },
-                )
-                Destination.DETECTIONS -> PlaceholderScreen("Detections list · Phase 6")
-                Destination.MAP -> PlaceholderScreen("Offline map · Phase 6")
-                Destination.SESSIONS -> PlaceholderScreen("Session history · Phase 6")
-                Destination.CATALOG -> PlaceholderScreen(
-                    "Signature catalog · ${state.catalogVersion}\nhash: ${state.catalogHash}")
-                Destination.EXPORT -> PlaceholderScreen("Exports · Phase 6")
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            Surface(Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background) {
+                when (state.destination) {
+                    Destination.LIVE -> LiveScreen(
+                        state = state,
+                        onStart = { vm.startDetect() },
+                        onPark = vm::startPark,
+                        onStop = vm::stopDetect,
+                        onPreflight = vm::runPreflight,
+                        onDismissError = vm::dismissError,
+                        onOpenDetail = vm::openDetail,
+                    )
+                    Destination.DETECTIONS -> DetectionsScreen(
+                        state = state,
+                        onFilterChange = vm::setFilter,
+                        onOpenDetail = vm::openDetail,
+                    )
+                    Destination.MAP -> MapScreen(state)
+                    Destination.SESSIONS -> SessionsScreen(
+                        state = state,
+                        onView = vm::viewSession,
+                        onDelete = vm::deleteSession,
+                        onCloseViewing = vm::closeSession,
+                        onResync = vm::resyncToNexbase,
+                    )
+                    Destination.CATALOG -> CatalogScreen(vm.catalog)
+                    Destination.EXPORT -> ExportScreen(
+                        state = state,
+                        onKml = vm::exportKml,
+                        onGpx = vm::exportGpx,
+                        onJsonl = vm::exportJsonl,
+                        onCsv = vm::exportCsv,
+                        onPcap = vm::exportPcap,
+                        onResync = vm::resyncToNexbase,
+                        onDismiss = vm::dismissExport,
+                    )
+                }
+            }
+            // Detail overlay — sits on top of any screen, reached by tapping
+            // a Detection row anywhere. BackHandler in DetailScreen closes.
+            state.selectedDetection?.let { det ->
+                DetailScreen(det, onClose = vm::closeDetail)
             }
         }
     }
@@ -86,12 +120,3 @@ private fun androidx.compose.foundation.layout.RowScope.Tab(
         label = { Text(label, maxLines = 1, softWrap = false) },
     )
 }
-
-@Composable
-private fun PlaceholderScreen(text: String) {
-    Surface(Modifier.padding(24.dp), color = MaterialTheme.colorScheme.background) {
-        Text(text, style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
