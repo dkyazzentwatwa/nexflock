@@ -1,0 +1,289 @@
+package com.cypher.nexflock.ui.state
+
+import com.cypher.nexflock.BackendEvent
+import org.json.JSONObject
+
+// --- destinations, enums, sub-records ---------------------------------------
+
+enum class Destination { LIVE, DETECTIONS, MAP, SESSIONS, CATALOG, EXPORT }
+
+enum class DetectionFilter { All, Wifi, Ble, Raven, Axon, Candidate, Unknown }
+
+data class DeviceCheck(val name: String, val ok: Boolean, val detail: String = "")
+
+data class GpsFix(val lat: Double, val lon: Double, val accuracy: Float, val time: Long)
+
+/**
+ * One unified scored detection (Wi-Fi or BLE). Mirrors flock-cube's Detection
+ * record (src/models.h:21-44) with the fields that survive the C++→Kotlin
+ * port. Keyed by (mac.lowercase(), protocol, family) for upsert.
+ */
+data class Detection(
+    val mac: String,
+    val protocol: String,                   // "wifi_2_4ghz" | "bluetooth_le"
+    val family: String,                     // "flock" | "raven" | "axon" | "public-safety" | ""
+    val method: String,                     // "+"-joined
+    val signatureIds: String,               // "+"-joined
+    val ssid: String = "",
+    val name: String = "",                  // BLE advertised name
+    val manufacturer: String = "",
+    val serviceUuids: String = "",
+    val evidence: String = "candidate",     // "candidate" | "medium" | "high"
+    val confidenceLabel: String = "LOW",    // "LOW" | "MEDIUM" | "HIGH" | "CERTAIN"
+    val rssi: Int = -127,
+    val channel: Int = 0,
+    val frequency: Int = 0,
+    val confidence: Int = 0,
+    val hits: Int = 1,
+    val candidate: Boolean = true,
+    val firstSeenMs: Long = 0,
+    val lastSeenMs: Long = 0,
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val accuracy: Float? = null,
+) {
+    val located: Boolean get() = lat != null && lon != null
+    val oui: String get() = if (mac.length >= 8) mac.substring(0, 8) else ""
+}
+
+/** One BLE advert that matched no signature (bounded LRU per flock-cube). */
+data class Unknown(
+    val address: String,
+    val rssi: Int,
+    val name: String = "",
+    val manufacturer: String = "",
+    val serviceUuids: String = "",
+    val lastSeenMs: Long,
+)
+
+/** Nexbase sync status pill on Live/Sessions. */
+sealed interface NexbaseSyncState {
+    data object Idle : NexbaseSyncState
+    data object Running : NexbaseSyncState
+    data class OkAt(val time: Long, val networks: Int, val alerts: Int) : NexbaseSyncState
+    data class Failed(val message: String) : NexbaseSyncState
+}
+
+// --- top-level state --------------------------------------------------------
+
+data class UiState(
+    val busy: Boolean = false,
+    val statusLine: String = "Idle",
+    val checks: List<DeviceCheck> = emptyList(),
+    val preflightOk: Boolean? = null,
+    val running: Boolean = false,
+    val stopping: Boolean = false,
+    val elapsed: Int = 0,
+    val channel: Int = 0,
+    val apsSeen: Int = 0,
+    val hits: Int = 0,
+    val pcapBytes: Long = 0L,
+    val pcap: String? = null,
+    val catalogVersion: String = "",
+    val catalogHash: String = "",
+    val channels: List<Int> = listOf(1, 6, 11),
+    val parkChannel: Int? = null,           // null = hop; else park single channel
+    val gps: GpsFix? = null,
+    val track: List<GpsFix> = emptyList(),
+    val detections: List<Detection> = emptyList(),
+    val unknowns: List<Unknown> = emptyList(),
+    val filter: DetectionFilter = DetectionFilter.All,
+    val log: List<String> = emptyList(),
+    val lastError: String? = null,
+    val destination: Destination = Destination.LIVE,
+    val nexbase: NexbaseSyncState = NexbaseSyncState.Idle,
+) {
+    val locatedCount: Int get() = detections.count { it.located }
+    val confirmedCount: Int get() = detections.count { !it.candidate }
+    val candidateCount: Int get() = detections.count { it.candidate }
+}
+
+// --- upsert (called from the ViewModel after geotag; kept pure so tests can drive it)
+
+/** Caps and eviction thresholds — mirror of flock-cube's kMaxDetections /
+ *  kMaxUnknowns (src/detector.cpp constants). */
+const val MAX_DETECTIONS = 96
+const val MAX_UNKNOWNS = 24
+const val MAX_TRACK = 10_000
+private const val LOG_CAP = 250
+
+/**
+ * Detection upsert with the flock-cube dedup rule (models.cpp / detector.cpp:
+ * key on (mac.lowercase(), protocol, family); confidence is monotonic max,
+ * hits increments, lastSeenMs advances). LRU eviction on lastSeenMs when the
+ * list would exceed [MAX_DETECTIONS].
+ */
+fun upsertDetection(state: UiState, det: Detection): UiState {
+    val key = Triple(det.mac.lowercase(), det.protocol, det.family)
+    val existing = state.detections.indexOfFirst {
+        Triple(it.mac.lowercase(), it.protocol, it.family) == key
+    }
+    val merged = if (existing >= 0) {
+        val prev = state.detections[existing]
+        prev.copy(
+            confidence = maxOf(prev.confidence, det.confidence),
+            hits = prev.hits + 1,
+            lastSeenMs = det.lastSeenMs,
+            rssi = if (det.rssi > prev.rssi) det.rssi else prev.rssi,
+            // Take the strongest-signal location if the new sighting had one.
+            lat = if (det.lat != null && (prev.lat == null || det.rssi > prev.rssi)) det.lat else prev.lat,
+            lon = if (det.lon != null && (prev.lat == null || det.rssi > prev.rssi)) det.lon else prev.lon,
+            accuracy = if (det.accuracy != null && (prev.lat == null || det.rssi > prev.rssi)) det.accuracy else prev.accuracy,
+            // Confirmations stick (candidate=false wins over candidate=true when
+            // the strongest signal seen ever was a confirmed match).
+            candidate = prev.candidate && det.candidate,
+            evidence = if (evidenceRank(det.evidence) > evidenceRank(prev.evidence)) det.evidence else prev.evidence,
+            confidenceLabel = confidenceName(maxOf(prev.confidence, det.confidence)),
+            // Merge method and signature_ids uniquely.
+            method = mergeTokens(prev.method, det.method),
+            signatureIds = mergeTokens(prev.signatureIds, det.signatureIds),
+        )
+    } else {
+        det.copy(
+            firstSeenMs = if (det.firstSeenMs > 0) det.firstSeenMs else det.lastSeenMs,
+            confidenceLabel = confidenceName(det.confidence),
+        )
+    }
+    val without = if (existing >= 0)
+        state.detections.toMutableList().also { it.removeAt(existing) }
+    else state.detections.toMutableList()
+    without.add(merged)
+    val capped = if (without.size > MAX_DETECTIONS)
+        without.sortedByDescending { it.lastSeenMs }.take(MAX_DETECTIONS)
+    else without
+    return state.copy(detections = capped, hits = capped.size)
+}
+
+/** BLE unknown queue upsert with LRU eviction at [MAX_UNKNOWNS]. */
+fun upsertUnknown(state: UiState, unk: Unknown): UiState {
+    val existing = state.unknowns.indexOfFirst {
+        it.address.equals(unk.address, ignoreCase = true)
+    }
+    val list = state.unknowns.toMutableList()
+    if (existing >= 0) list.removeAt(existing)
+    list.add(unk)
+    val capped = if (list.size > MAX_UNKNOWNS)
+        list.sortedByDescending { it.lastSeenMs }.take(MAX_UNKNOWNS)
+    else list
+    return state.copy(unknowns = capped)
+}
+
+private fun evidenceRank(tier: String): Int = when (tier) {
+    "high" -> 3
+    "medium" -> 2
+    "candidate" -> 1
+    else -> 0
+}
+
+/** Ports flock-cube/src/models.cpp:confidenceName. */
+fun confidenceName(confidence: Int): String = when {
+    confidence >= 85 -> "CERTAIN"
+    confidence >= 70 -> "HIGH"
+    confidence >= 40 -> "MEDIUM"
+    else -> "LOW"
+}
+
+private fun mergeTokens(a: String, b: String): String {
+    if (a.isEmpty()) return b
+    if (b.isEmpty()) return a
+    val seen = (a.split("+") + b.split("+")).filter { it.isNotEmpty() }.toSet()
+    return seen.joinToString("+")
+}
+
+// --- filter + feed ordering (used by DetectionsScreen and LiveScreen) -------
+
+fun filterMatches(det: Detection, filter: DetectionFilter): Boolean = when (filter) {
+    DetectionFilter.All -> true
+    DetectionFilter.Wifi -> det.protocol.contains("wifi")
+    DetectionFilter.Ble -> det.protocol.contains("bluetooth")
+    DetectionFilter.Raven -> det.family == "raven"
+    DetectionFilter.Axon -> det.family == "axon"
+    DetectionFilter.Candidate -> det.candidate
+    DetectionFilter.Unknown -> det.family.isEmpty()
+}
+
+fun UiState.feed(filter: DetectionFilter = this.filter): List<Detection> =
+    detections
+        .filter { filterMatches(it, filter) }
+        .sortedByDescending { it.lastSeenMs }
+
+// --- reducer ----------------------------------------------------------------
+
+/**
+ * Pure reducer for the streaming lifecycle. `wifi_hit` events are NOT handled
+ * here — the ViewModel geotags them with the live GPS fix first, then folds
+ * the result in via [upsertDetection]. Aliases `park_*` to `detect_*` (the
+ * backend reuses detect() for park).
+ */
+fun reduceUi(state: UiState, event: BackendEvent): UiState {
+    val p = event.payload
+    val next = when (event.name) {
+        "preflight_started" -> state.copy(
+            checks = emptyList(), preflightOk = null, lastError = null,
+            statusLine = "Checking device…"
+        )
+        "check" -> state.copy(
+            checks = state.checks + DeviceCheck(
+                name = p.optString("name"),
+                ok = p.optString("status") == "ok",
+                detail = p.optString("detail"),
+            )
+        )
+        "device_info" -> state
+        "preflight_complete" -> state.copy(
+            preflightOk = p.optBoolean("ok", false),
+            statusLine = if (p.optBoolean("ok", false)) "Ready" else "Preflight failed",
+        )
+        "detect_started", "park_started" -> state.copy(
+            running = true, stopping = false, elapsed = 0, apsSeen = 0, hits = 0,
+            pcapBytes = 0, pcap = null,
+            catalogVersion = p.optString("catalog_version", state.catalogVersion),
+            catalogHash = p.optString("catalog_hash", state.catalogHash),
+            channels = jsonIntList(p.optJSONArray("channels")) ?: state.channels,
+            parkChannel = if (event.name == "park_started") state.parkChannel else null,
+            statusLine = if (event.name == "park_started")
+                "Parked on ch ${state.parkChannel ?: "?"}"
+            else "Detecting on ${jsonIntList(p.optJSONArray("channels"))?.joinToString(",") ?: "1,6,11"}",
+            lastError = null,
+        )
+        "detect_tick", "park_tick" -> state.copy(
+            elapsed = p.optInt("elapsed", state.elapsed),
+            channel = p.optInt("channel", state.channel),
+            apsSeen = p.optInt("aps_seen", state.apsSeen),
+            hits = p.optInt("hits", state.hits),
+            pcapBytes = p.optLong("pcap_bytes", state.pcapBytes),
+        )
+        "detect_complete", "park_complete" -> state.copy(
+            running = false, stopping = false,
+            hits = p.optInt("hits", state.hits),
+            pcap = p.optStringOrNull("pcap"),
+            statusLine = "Stopping — restoring Wi-Fi…",
+        )
+        "restore_complete" -> state.copy(
+            statusLine = if (p.optBoolean("connected", false))
+                "Wi-Fi restored" else "Restore incomplete — toggle Wi-Fi in Quick Settings",
+        )
+        "error" -> state.copy(
+            lastError = "${p.optString("code", "error")}: ${p.optString("message", "")}",
+        )
+        else -> state
+    }
+    return next.copy(log = appendLog(state.log, event))
+}
+
+private fun JSONObject.optStringOrNull(key: String): String? {
+    if (!has(key) || isNull(key)) return null
+    val s = optString(key, "")
+    return s.ifEmpty { null }
+}
+
+private fun jsonIntList(a: org.json.JSONArray?): List<Int>? {
+    if (a == null) return null
+    return (0 until a.length()).map { a.optInt(it) }
+}
+
+private fun appendLog(prev: List<String>, event: BackendEvent): List<String> {
+    val line = "${event.name}  ${event.payload}"
+    val next = prev + line
+    return if (next.size > LOG_CAP) next.takeLast(LOG_CAP) else next
+}

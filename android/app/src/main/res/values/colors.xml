@@ -1,0 +1,5 @@
+<resources>
+    <!-- Window/splash chrome only — real palette is Compose NexflockTheme. -->
+    <color name="nexflock_bg">#0B0D10</color>
+    <color name="ic_launcher_background">#0B0D10</color>
+</resources>

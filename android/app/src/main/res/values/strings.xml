@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Nexflock</string>
+    <string name="authorized_warning">Passive receive only — logs publicly-broadcast identifiers of Wi-Fi and BLE devices around you. For authorized surveys; respect local law and privacy. Monitor mode interrupts this phone\'s Wi-Fi while active. Axon and other public-safety names are candidate signatures — investigate, do not act on them alone.</string>
+</resources>

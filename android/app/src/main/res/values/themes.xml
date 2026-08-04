@@ -1,0 +1,9 @@
+<resources>
+    <!-- Window shell only; real styling is the Compose NexflockTheme. -->
+    <style name="Theme.Nexflock" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:statusBarColor">@color/nexflock_bg</item>
+        <item name="android:navigationBarColor">@color/nexflock_bg</item>
+        <item name="android:windowBackground">@color/nexflock_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- outer detection ring -->
+    <path android:fillColor="#00000000" android:strokeColor="#4DFFB454" android:strokeWidth="3"
+        android:pathData="M18,54 a36,36 0 1,0 72,0 a36,36 0 1,0 -72,0" />
+    <!-- inner ring -->
+    <path android:fillColor="#00000000" android:strokeColor="#FFB454" android:strokeWidth="2.5"
+        android:pathData="M30,54 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+    <!-- camera lens core -->
+    <path android:fillColor="#FFB454"
+        android:pathData="M54,54 m-11,0 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0" />
+    <!-- iris dot -->
+    <path android:fillColor="#0B0D10"
+        android:pathData="M54,54 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+    <!-- cross-hair marks -->
+    <path android:fillColor="#FFB454" android:pathData="M52,20 h4 v6 h-4 z" />
+    <path android:fillColor="#FFB454" android:pathData="M52,82 h4 v6 h-4 z" />
+    <path android:fillColor="#FFB454" android:pathData="M20,52 h6 v4 h-6 z" />
+    <path android:fillColor="#FFB454" android:pathData="M82,52 h6 v4 h-6 z" />
+</vector>
