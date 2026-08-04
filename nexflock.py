@@ -128,14 +128,20 @@ def detect(channels, dwell_ms=400, on_event=_json_emit, _popen=None):
     os.makedirs(SESSION_DIR, exist_ok=True)
     session_pcap = os.path.join(
         SESSION_DIR, "nexflock_%d.pcap" % int(time.time()))
-    nexhunt.ensure_monitor(channels[0])
     scratch = tempfile.mkdtemp(prefix="nhnexflock_")
     raw = os.path.join(scratch, "cap.pcap")
     snap = os.path.join(scratch, "snap.pcap")
-    launch = _popen or _default_tcpdump(raw)
-    proc = launch()
+    proc = None
     hits, seen_aps, start = {}, set(), time.time()
     try:
+        # ensure_monitor is inside the try/finally so a SIGTERM during the
+        # monitor bring-up retry loop still fires _restore. Real bug found
+        # on-device: a short timeout in phase 3 caused SIGTERM to land in
+        # _enable_monitor's time.sleep(), which propagated KeyboardInterrupt
+        # out of detect() *before* the try block, skipping restore entirely.
+        nexhunt.ensure_monitor(channels[0])
+        launch = _popen or _default_tcpdump(raw)
+        proc = launch()
         while True:
             for channel in channels:
                 nexhunt.set_channel(channel)

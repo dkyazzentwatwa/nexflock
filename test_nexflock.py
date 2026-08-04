@@ -839,6 +839,39 @@ class TestDetectStream(unittest.TestCase):
         self.assertEqual(hits[0]["method"], "wifi_wildcard_probe")
         self.assertEqual(hits[0]["confidence"], 60)
 
+    def test_sigterm_during_ensure_monitor_still_restores(self):
+        # Regression: found on-device 2026-08-04 during Phase 3 smoke.
+        # If SIGTERM lands while nexhunt.ensure_monitor's retry loop is
+        # still trying to bring up monitor mode, KeyboardInterrupt propagates
+        # out of ensure_monitor. Before the fix, that call sat *before* the
+        # try/finally in detect(), so no restore ran and the phone's Wi-Fi
+        # was stuck. The fix moves ensure_monitor inside the try block.
+        import nexhunt
+        from unittest import mock
+        tmp = tempfile.mkdtemp(prefix="nexflock_test_")
+        try:
+            with mock.patch.object(self.nexflock, "SESSION_DIR",
+                                     os.path.join(tmp, "session")), \
+                 mock.patch.object(self.nexflock, "SDCARD_ROOT",
+                                     os.path.join(tmp, "sdcard")), \
+                 mock.patch.object(nexhunt, "channel_supported",
+                                     return_value=True), \
+                 mock.patch.object(nexhunt, "ensure_monitor",
+                                     side_effect=KeyboardInterrupt), \
+                 mock.patch.object(nexhunt, "restore_wifi",
+                                     return_value={"ok": True, "states": [],
+                                                   "failure_reason": ""}):
+                events = _events(self.nexflock.detect, [6], 400)
+        finally:
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
+        names = [e["event"] for e in events]
+        # detect_started fires before ensure_monitor.
+        self.assertEqual(names[0], "detect_started")
+        # Even though monitor bring-up was interrupted, restore MUST run.
+        self.assertIn("detect_complete", names)
+        self.assertIn("restore_complete", names)
+
     def test_feed_writer_appends_two_records_per_backend_hit(self):
         # Backend variant: sighting + timeline (no alert, no GPS).
         beacon = "aa:bb:cc:11:22:33\t666c6f636b2d613162326333\t6\t-55\t1\t1"
