@@ -1,0 +1,188 @@
+{
+  "ble": [
+    {
+      "expected": {
+        "candidate": false,
+        "confidence": 40,
+        "evidence": "medium",
+        "family": "flock"
+      },
+      "input": {
+        "flock_oui": true
+      }
+    },
+    {
+      "expected": {
+        "candidate": false,
+        "confidence": 45,
+        "evidence": "medium",
+        "family": "flock"
+      },
+      "input": {
+        "flock_name": true
+      }
+    },
+    {
+      "expected": {
+        "candidate": false,
+        "confidence": 60,
+        "evidence": "high",
+        "family": "flock"
+      },
+      "input": {
+        "manufacturer": true
+      }
+    },
+    {
+      "expected": {
+        "candidate": false,
+        "confidence": 80,
+        "evidence": "high",
+        "family": "flock"
+      },
+      "input": {
+        "manufacturer": true,
+        "tn_serial": true
+      }
+    },
+    {
+      "expected": {
+        "candidate": false,
+        "confidence": 70,
+        "evidence": "medium",
+        "family": "raven"
+      },
+      "input": {
+        "raven_uuid_count": 1
+      }
+    },
+    {
+      "expected": {
+        "candidate": false,
+        "confidence": 90,
+        "evidence": "high",
+        "family": "raven"
+      },
+      "input": {
+        "raven_uuid_count": 3
+      }
+    },
+    {
+      "expected": {
+        "candidate": true,
+        "confidence": 45,
+        "evidence": "candidate",
+        "family": "axon"
+      },
+      "input": {
+        "axon": true
+      }
+    },
+    {
+      "expected": {
+        "candidate": true,
+        "confidence": 42,
+        "evidence": "candidate",
+        "family": "public-safety"
+      },
+      "input": {
+        "other": true
+      }
+    },
+    {
+      "expected_confidence": 100,
+      "input": {
+        "flock_name": true,
+        "flock_oui": true
+      }
+    },
+    {
+      "expected": {
+        "candidate": true,
+        "evidence": "candidate",
+        "family": "axon"
+      },
+      "input": {
+        "axon": true,
+        "flock_name": true
+      }
+    }
+  ],
+  "catalog_hash": "nexflock-v1-passive",
+  "catalog_version": "nexflock-1",
+  "wifi": [
+    {
+      "expected": {
+        "candidate": true,
+        "confidence": 40,
+        "evidence": "candidate",
+        "family": "flock",
+        "method": "wifi_oui_addr2",
+        "signature_ids": "wifi.oui.flock"
+      },
+      "input": {
+        "oui_hit": true,
+        "rssi": -100,
+        "ssid": null,
+        "wildcard_probe": false
+      }
+    },
+    {
+      "expected": {
+        "candidate": false,
+        "confidence": 65,
+        "evidence": "high",
+        "family": "flock",
+        "method": "wifi_ssid_format",
+        "signature_ids": "wifi.ssid.flock_format"
+      },
+      "input": {
+        "oui_hit": false,
+        "rssi": -100,
+        "ssid": "flock-a1b2c3",
+        "wildcard_probe": false
+      }
+    },
+    {
+      "expected": {
+        "candidate": true,
+        "confidence": 50,
+        "evidence": "candidate",
+        "family": "flock",
+        "method": "wifi_ssid_keyword",
+        "signature_ids": "wifi.ssid.flock_keyword"
+      },
+      "input": {
+        "oui_hit": false,
+        "rssi": -100,
+        "ssid": "myflockapp",
+        "wildcard_probe": false
+      }
+    },
+    {
+      "expected": {
+        "candidate": false,
+        "confidence": 60,
+        "evidence": "medium",
+        "family": "flock",
+        "method": "wifi_wildcard_probe",
+        "signature_ids": "wifi.probe.wildcard+wifi.oui.flock"
+      },
+      "input": {
+        "oui_hit": true,
+        "rssi": -100,
+        "ssid": null,
+        "wildcard_probe": true
+      }
+    },
+    {
+      "expected_confidence": 50,
+      "input": {
+        "oui_hit": true,
+        "rssi": -40,
+        "ssid": null,
+        "wildcard_probe": false
+      }
+    }
+  ]
+}

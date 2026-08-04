@@ -1,0 +1,51 @@
+{
+  "version": "nexflock-1",
+  "hash": "nexflock-v1-passive",
+  "derived_from": {
+    "project": "flockcube",
+    "version": "2026.08.04.1",
+    "hash": "flockcube-v1-passive",
+    "note": "Data lifted verbatim from flock-cube/src/catalog.cpp; scoring policy mirrors src/detector.cpp processWifi (lines 424-470) and processBle (lines 481-570)."
+  },
+  "wifi_ouis": [
+    "70:c9:4e", "3c:91:80", "d8:f3:bc", "80:30:49", "b8:35:32",
+    "14:5a:fc", "74:4c:a1", "08:3a:88", "9c:2f:9d", "c0:35:32",
+    "94:08:53", "e4:aa:ea", "f4:6a:dd", "f8:a2:d6", "24:b2:b9",
+    "00:f4:8d", "d0:39:57", "e8:d0:fc", "e0:4f:43", "b8:1e:a4",
+    "70:08:94", "58:8e:81", "ec:1b:bd", "3c:71:bf", "58:00:e3",
+    "90:35:ea", "5c:93:a2", "64:6e:69", "48:27:ea", "a4:cf:12",
+    "82:6b:f2", "b4:1e:52"
+  ],
+  "wifi_ouis_note": "Most are shared contract-manufacturer blocks (e0:4f:43 USI, 94:08:53 Liteon, a4:cf:12 Espressif); only b4:1e:52 is called out as registered to Flock Safety directly. This is why a bare OUI hit is scored as a candidate (confidence 40) rather than a confirmation.",
+  "flock_ssid_regex": "^flock-[0-9a-fA-F]{6}$",
+  "flock_text": [
+    "flock", "flck", "test_flck", "fs ext battery", "fs_",
+    "penguin", "pigvision", "flockos", "flocksafety"
+  ],
+  "flock_ble_names": [
+    "fs ext battery", "penguin", "flock", "pigvision", "flockcam", "fs-"
+  ],
+  "axon_ble_names": [
+    "axon", "taser", "fleet", "body 3", "body 4", "outpost", "lightpost"
+  ],
+  "other_ble_names": [
+    "watchguard", "wolfcom", "reveal", "bodycam", "alpr", "public safety"
+  ],
+  "raven_uuids": [
+    "0000180a", "00003100", "00003200", "00003300",
+    "00003400", "00003500", "00001809", "00001819"
+  ],
+  "manufacturer_flock_hex": ["c8 09", "09 c8"],
+  "manufacturer_tn_serial_hex": ["54 4e", "54:4e"],
+  "manufacturer_note": "c8 09 / 09 c8 is the Flock manufacturer bytes (both byte orderings, +60 confidence). 54 4e / 54:4e is ASCII 'TN' — Flock TN serial marker, +80 confidence and sets tnSerial=true.",
+  "entries": [
+    {"id": "wifi.oui.flock", "family": "flock", "tier": "medium", "note": "local inherited Flock research", "active": true},
+    {"id": "wifi.ssid.flock_format", "family": "flock", "tier": "high", "note": "local Flock SSID format research", "active": true},
+    {"id": "wifi.probe.wildcard", "family": "flock", "tier": "medium", "note": "local Flock probe research", "active": true},
+    {"id": "ble.name.flock", "family": "flock", "tier": "medium", "note": "local inherited Flock research", "active": true},
+    {"id": "ble.manufacturer.flock", "family": "flock", "tier": "high", "note": "local Flock manufacturer research", "active": true},
+    {"id": "ble.uuid.raven", "family": "raven", "tier": "high", "note": "local Raven UUID research", "active": true},
+    {"id": "ble.name.axon_candidate", "family": "axon", "tier": "candidate", "note": "Axon Body 2, Axon Fleet 3, and fixed ALPR expansion; no stable public RF fingerprint", "active": true},
+    {"id": "ble.name.public_safety_candidate", "family": "public-safety", "tier": "candidate", "note": "research placeholder for future public-safety camera and ALPR captures", "active": true}
+  ]
+}
