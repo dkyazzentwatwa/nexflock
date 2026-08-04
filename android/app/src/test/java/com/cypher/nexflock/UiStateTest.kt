@@ -93,6 +93,23 @@ class UiStateTest {
     }
 
     @Test
+    fun `restore_complete resets running stopping and busy — regression`() {
+        // Found on-device 2026-08-04 Phase 4: pressing Stop left the button
+        // wedged at "Stopping…" for ~50s+ after the backend had fully died
+        // and Wi-Fi was already restored. Root cause was the Magisk `su -c`
+        // pipe not closing when the chrooted child exits, so the bridge
+        // reader thread hangs and onFinished never fires. Fix: reducer must
+        // definitively clear running/stopping/busy when restore_complete
+        // lands (the session is over regardless of what the bridge does).
+        val s0 = UiState(running = true, stopping = true, busy = true)
+        val s1 = reduceUi(s0,
+            event("restore_complete", """{"connected":true,"ok":true}"""))
+        assertFalse("running must reset", s1.running)
+        assertFalse("stopping must reset", s1.stopping)
+        assertFalse("busy must reset", s1.busy)
+    }
+
+    @Test
     fun `error records message and code in lastError`() {
         val s = reduceUi(UiState(), event("error",
             """{"code":"operation_failed","message":"chroot missing"}"""))

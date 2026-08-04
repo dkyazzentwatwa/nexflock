@@ -260,6 +260,11 @@ fun reduceUi(state: UiState, event: BackendEvent): UiState {
             statusLine = "Stopping — restoring Wi-Fi…",
         )
         "restore_complete" -> state.copy(
+            // Belt-and-braces reset — the bridge's reader thread sometimes
+            // hangs on the Magisk `su -c` pipe not closing when the chrooted
+            // child dies, so onFinished can be late or never arrive. When
+            // restore_complete lands the session is definitively over.
+            running = false, stopping = false, busy = false,
             statusLine = if (p.optBoolean("connected", false))
                 "Wi-Fi restored" else "Restore incomplete — toggle Wi-Fi in Quick Settings",
         )

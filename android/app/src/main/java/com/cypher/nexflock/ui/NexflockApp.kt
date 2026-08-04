@@ -34,6 +34,9 @@ fun NexflockApp(vm: NexflockViewModel) {
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                // Nav labels stay ≤7 chars so they fit one line on the
+                // Nexus 5 (6-tab bar is tight). "Sessions" → "Runs";
+                // "Catalog" → "Sigs" (short for signatures).
                 Tab(state.destination, Destination.LIVE, Icons.Filled.Sensors,
                     "Live", vm::setDestination)
                 Tab(state.destination, Destination.DETECTIONS, Icons.AutoMirrored.Filled.ListIcon,
@@ -41,9 +44,9 @@ fun NexflockApp(vm: NexflockViewModel) {
                 Tab(state.destination, Destination.MAP, Icons.Filled.Map,
                     "Map", vm::setDestination)
                 Tab(state.destination, Destination.SESSIONS, Icons.Filled.Folder,
-                    "Sessions", vm::setDestination)
+                    "Runs", vm::setDestination)
                 Tab(state.destination, Destination.CATALOG, Icons.Filled.Fingerprint,
-                    "Catalog", vm::setDestination)
+                    "Sigs", vm::setDestination)
                 Tab(state.destination, Destination.EXPORT, Icons.Filled.IosShare,
                     "Export", vm::setDestination)
             }
@@ -80,7 +83,7 @@ private fun androidx.compose.foundation.layout.RowScope.Tab(
         selected = current == target,
         onClick = { onSelect(target) },
         icon = { Icon(icon, contentDescription = label) },
-        label = { Text(label) },
+        label = { Text(label, maxLines = 1, softWrap = false) },
     )
 }
 

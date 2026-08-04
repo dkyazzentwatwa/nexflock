@@ -88,11 +88,22 @@ fun LiveScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Row {
+            // Equal-weight row so all three park buttons fit on the narrow
+            // Nexus 5 viewport without the "Park ch11" label wrapping.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (ch in listOf(1, 6, 11)) {
-                    OutlinedButton(onClick = { onPark(ch) }, enabled = !state.running,
-                        modifier = Modifier.padding(end = 8.dp)) {
-                        Text("Park ch$ch")
+                    OutlinedButton(
+                        onClick = { onPark(ch) },
+                        enabled = !state.running,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            horizontal = 4.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            "Park ch$ch",
+                            maxLines = 1,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                     }
                 }
             }
