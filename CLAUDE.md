@@ -88,7 +88,7 @@ on `detect_complete`). No transmit gating — the whole app is the safe path.
 ## Commands
 
 ```bash
-python3 -m unittest -v                       # backend suite (71 tests)
+python3 -m unittest -v                       # backend suite (72 tests)
 
 # Deploy (from this folder):
 ./deploy.sh                                  # sole attached device

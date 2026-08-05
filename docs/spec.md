@@ -151,7 +151,7 @@ A second SIGTERM during restore does not abort restore because the outer
 
 ## Testing
 
-`test_nexflock.py` — 71 tests split across:
+`test_nexflock.py` — 72 tests split across:
 
 - `TestCatalogData` (8) — `catalog.json` loads, correct version/hash/counts.
 - `TestMatchers` (20) — OUI-by-bytes / OUI-by-text / SSID format / text

@@ -53,7 +53,7 @@ run.
 
 ```bash
 # Backend (from this folder):
-python3 -m unittest -v                       # 71 tests
+python3 -m unittest -v                       # 72 tests
 ./deploy.sh                                  # md5-verified push to the chroot
 
 # Android app (Phase 4+ — not yet built):
