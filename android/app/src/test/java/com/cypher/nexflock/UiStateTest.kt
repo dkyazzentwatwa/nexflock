@@ -53,14 +53,32 @@ class UiStateTest {
     }
 
     @Test
-    fun `park_started aliased to detect_started branch`() {
+    fun `park run drives reducer with the real detect_started event`() {
+        // The backend NEVER emits park_started — park() delegates to detect(),
+        // which always emits detect_started. Simulate what the ViewModel
+        // actually observes: startPark() sets parkChannel=6, then the backend
+        // emits detect_started.  The reducer must preserve parkChannel so the
+        // UI shows "Parked on ch 6" instead of a hop line.
         val s0 = UiState(parkChannel = 6)
-        val s1 = reduceUi(s0, event("park_started",
+        val s1 = reduceUi(s0, event("detect_started",
             """{"channels":[6],"dwell_ms":400,"catalog_version":"nexflock-1","catalog_hash":"nexflock-v1-passive"}"""))
         assertTrue(s1.running)
-        // ParkChannel is preserved across the reducer for park_started; the
-        // ViewModel is responsible for setting it before invoking park.
         assertEquals(6, s1.parkChannel)
+        assertTrue("statusLine=${s1.statusLine}",
+            s1.statusLine.contains("Parked on ch 6"))
+    }
+
+    @Test
+    fun `detect_started clears parkChannel only when ViewModel has (never sets it)`() {
+        // A plain hop run: parkChannel starts null (startDetect sets it),
+        // reducer must leave it null.
+        val s0 = UiState(parkChannel = null)
+        val s1 = reduceUi(s0, event("detect_started",
+            """{"channels":[1,6,11],"catalog_version":"v","catalog_hash":"h"}"""))
+        assertTrue(s1.running)
+        assertNull(s1.parkChannel)
+        assertTrue("statusLine=${s1.statusLine}",
+            s1.statusLine.contains("Detecting on"))
     }
 
     @Test

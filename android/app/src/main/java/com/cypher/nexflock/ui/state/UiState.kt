@@ -223,8 +223,14 @@ fun UiState.feed(filter: DetectionFilter = this.filter): List<Detection> =
 /**
  * Pure reducer for the streaming lifecycle. `wifi_hit` events are NOT handled
  * here — the ViewModel geotags them with the live GPS fix first, then folds
- * the result in via [upsertDetection]. Aliases `park_*` to `detect_*` (the
- * backend reuses detect() for park).
+ * the result in via [upsertDetection].
+ *
+ * The backend NEVER emits `park_*` events — `park` delegates straight to
+ * `detect()`, which always emits `detect_*`. Park mode is distinguished
+ * purely by [UiState.parkChannel] being non-null (set by the ViewModel
+ * before dispatching the park command). The reducer preserves that field
+ * across `detect_started` instead of trying to switch on a non-existent
+ * event name.
  */
 fun reduceUi(state: UiState, event: BackendEvent): UiState {
     val p = event.payload
@@ -245,26 +251,27 @@ fun reduceUi(state: UiState, event: BackendEvent): UiState {
             preflightOk = p.optBoolean("ok", false),
             statusLine = if (p.optBoolean("ok", false)) "Ready" else "Preflight failed",
         )
-        "detect_started", "park_started" -> state.copy(
+        "detect_started" -> state.copy(
             running = true, stopping = false, elapsed = 0, apsSeen = 0, hits = 0,
             pcapBytes = 0, pcap = null,
             catalogVersion = p.optString("catalog_version", state.catalogVersion),
             catalogHash = p.optString("catalog_hash", state.catalogHash),
             channels = jsonIntList(p.optJSONArray("channels")) ?: state.channels,
-            parkChannel = if (event.name == "park_started") state.parkChannel else null,
-            statusLine = if (event.name == "park_started")
-                "Parked on ch ${state.parkChannel ?: "?"}"
-            else "Detecting on ${jsonIntList(p.optJSONArray("channels"))?.joinToString(",") ?: "1,6,11"}",
+            // parkChannel is set by the ViewModel BEFORE dispatch (startPark)
+            // and cleared by startDetect; do not touch it here — the backend
+            // has no way to signal park-vs-hop in the event stream.
+            statusLine = state.parkChannel?.let { "Parked on ch $it" }
+                ?: "Detecting on ${jsonIntList(p.optJSONArray("channels"))?.joinToString(",") ?: "1,6,11"}",
             lastError = null,
         )
-        "detect_tick", "park_tick" -> state.copy(
+        "detect_tick" -> state.copy(
             elapsed = p.optInt("elapsed", state.elapsed),
             channel = p.optInt("channel", state.channel),
             apsSeen = p.optInt("aps_seen", state.apsSeen),
             hits = p.optInt("hits", state.hits),
             pcapBytes = p.optLong("pcap_bytes", state.pcapBytes),
         )
-        "detect_complete", "park_complete" -> state.copy(
+        "detect_complete" -> state.copy(
             running = false, stopping = false,
             hits = p.optInt("hits", state.hits),
             pcap = p.optStringOrNull("pcap"),

@@ -222,13 +222,16 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun listener() = object : NexflockBridge.Listener {
         override fun onEvent(event: BackendEvent) {
+            // Backend NEVER emits park_* events — `park` delegates to detect(),
+            // which always emits detect_*. Park mode is signalled purely by
+            // state.parkChannel being non-null (set by startPark).
             when (event.name) {
                 "wifi_hit" -> onWifiHit(event.payload)
-                "detect_tick", "park_tick" -> {
+                "detect_tick" -> {
                     _core.update { reduceUi(it, event) }
                     indexer.tickLive()
                 }
-                "detect_complete", "park_complete" -> {
+                "detect_complete" -> {
                     _core.update { reduceUi(it, event) }
                     indexer.flushNow()   // one final sync of this session's hits
                     saveCurrentSession(event.payload)
