@@ -50,12 +50,22 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
     private val gpsPipeline = GpsPipeline(app, ::onLocation)
     private val blePipeline = BlePipeline(app, ::onBleScanResult)
 
+    // Start with an empty session list; load() is disk I/O (matches the
+    // export pattern that already uses Dispatchers.IO). Sessions land in the
+    // UI as soon as the load coroutine below completes — usually within a
+    // frame on a warm store.
     private val _core = MutableStateFlow(
-        UiState(savedSessions = store.load(),
-            catalogVersion = catalog.version, catalogHash = catalog.hash))
+        UiState(catalogVersion = catalog.version, catalogHash = catalog.hash))
     val uiState: StateFlow<UiState> =
         combine(_core, indexer.state) { s, sync -> s.copy(nexbase = sync) }
             .stateIn(viewModelScope, SharingStarted.Eagerly, _core.value)
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = store.load()
+            _core.update { it.copy(savedSessions = loaded) }
+        }
+    }
 
     private var stream: Thread? = null
     private var sessionStartMs: Long = 0L
@@ -134,7 +144,12 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
         ) }
     }
     fun deleteSession(id: Long) {
-        _core.update { it.copy(savedSessions = store.delete(id)) }
+        // Optimistic-update first (main-thread cheap) then persist off-main;
+        // matches the export pattern. Prevents an ANR on a store with many
+        // saved runs.
+        _core.update { it.copy(
+            savedSessions = it.savedSessions.filter { s -> s.id != id }) }
+        viewModelScope.launch(Dispatchers.IO) { store.delete(id) }
     }
     fun dismissExport() = _core.update { it.copy(lastExport = null) }
 
@@ -198,8 +213,12 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
             pcap = completeEvent.optStringOrNull("pcap"),
             detections = s.detections, unknowns = s.unknowns, track = s.track,
         )
-        val updated = store.add(saved)
-        _core.update { it.copy(savedSessions = updated) }
+        // store.add does load+save (file I/O); dispatch off the bridge reader
+        // thread to keep the event loop responsive.
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = store.add(saved)
+            _core.update { it.copy(savedSessions = updated) }
+        }
     }
 
     private fun JSONObject.optStringOrNull(key: String): String? {
