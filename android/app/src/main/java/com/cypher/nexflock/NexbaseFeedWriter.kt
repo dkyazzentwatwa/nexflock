@@ -12,7 +12,7 @@ import org.json.JSONObject
  * pipeline. If the write silently drops, the on-device debugging path is
  * `adb shell "su -c 'cat /sdcard/sandbox/feeds/nexflock-*.ndjson | wc -l'"`.
  */
-class NexbaseFeedWriter(private val phoneId: String = DEFAULT_PHONE_ID) {
+class NexbaseFeedWriter(val phoneId: String = DEFAULT_PHONE_ID) {
 
     /** The feed file this writer appends to. */
     val feedPath: String get() = feedPathFor(phoneId)

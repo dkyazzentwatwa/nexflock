@@ -35,7 +35,11 @@ import org.json.JSONObject
  */
 class NexflockViewModel(app: Application) : AndroidViewModel(app) {
     private val bridge = NexflockBridge()
-    private val feedWriter = NexbaseFeedWriter()
+    // Resolve the per-device phone_id the same way the backend does — otherwise
+    // app writes (BLE + geotagged alerts) land in a different feed file than
+    // backend writes (Wi-Fi hits), splitting one device across two nexbase
+    // identities. See PhoneId.kt for the resolution order.
+    private val feedWriter = NexbaseFeedWriter(PhoneId.resolve(app))
     private val indexer = NexbaseIndexer(scope = viewModelScope)
     private val store = SessionStore(app)
 
