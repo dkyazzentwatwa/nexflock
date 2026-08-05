@@ -19,11 +19,16 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cypher.nexflock.SavedSession
+import com.cypher.nexflock.ui.components.ConfirmDialog
 import com.cypher.nexflock.ui.components.MonoText
 import com.cypher.nexflock.ui.components.NexbaseSyncPill
 import com.cypher.nexflock.ui.state.UiState
@@ -39,6 +44,19 @@ fun SessionsScreen(
     onCloseViewing: () -> Unit,
     onResync: () -> Unit,
 ) {
+    // Confirm-before-delete: no undo path once the session's out of the list.
+    var pendingDelete: SavedSession? by remember { mutableStateOf(null) }
+    pendingDelete?.let { target ->
+        ConfirmDialog(
+            title = "Delete run?",
+            message = "Deletes the saved run from ${dateFor(target.startedAt)} " +
+                "(${target.hitsTotal} hits). This can't be undone.",
+            confirmLabel = "Delete",
+            onConfirm = { onDelete(target.id) },
+            onDismiss = { pendingDelete = null },
+        )
+    }
+
     Column(Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
@@ -78,7 +96,7 @@ fun SessionsScreen(
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(state.savedSessions, key = { it.id }) { session ->
                     SessionRow(session, onView = { onView(session) },
-                        onDelete = { onDelete(session.id) })
+                        onDelete = { pendingDelete = session })
                 }
             }
         }
