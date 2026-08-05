@@ -338,6 +338,17 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         super.onCleared()
+        // If a monitor-mode session is still live when the Activity is finishing,
+        // signal the chrooted backend to stop cleanly so Wi-Fi restore runs.
+        // viewModelScope is cancelled around onCleared(), so run these blocking
+        // calls on plain worker threads — mirrors nexlens's teardown.
+        val s = _core.value
+        if (s.running || s.stopping) {
+            Thread { bridge.signalStop() }.apply { isDaemon = true }.start()
+        }
+        // Backstop: destroy the outer su wrapper in case signalStop can't reach
+        // the chrooted child (e.g. the su process itself is wedged).
+        Thread { bridge.stop() }.apply { isDaemon = true }.start()
         stopSensors()
         indexer.shutdown()
     }
