@@ -54,6 +54,20 @@ class SessionStoreExportsTest {
     // --- SessionStore round-trips -----------------------------------------
 
     @Test
+    fun `category label and drone position survive a reload`() {
+        store.add(session(5_000L, listOf(det().copy(category = "drone",
+            label = "Drone (Remote ID)", droneId = "ABC", droneLat = 1.5,
+            droneLon = 2.5, operatorLat = 3.5, operatorLon = 4.5, lastRssi = -61))))
+        val d = store.load().first().detections.first()
+        assertEquals("drone", d.category)
+        assertEquals("Drone (Remote ID)", d.label)
+        assertEquals("ABC", d.droneId)
+        assertEquals(1.5, d.droneLat!!, 1e-9)
+        assertEquals(4.5, d.operatorLon!!, 1e-9)
+        assertEquals(-61, d.lastRssi)
+    }
+
+    @Test
     fun `add then load round-trips the session`() {
         val s = session(1_000L)
         store.add(s)

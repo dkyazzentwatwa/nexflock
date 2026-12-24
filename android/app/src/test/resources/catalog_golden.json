@@ -1,188 +1,558 @@
 {
-  "ble": [
+  "cases": [
+    {
+      "expected": null,
+      "input": {
+        "service_uuids": [
+          "0000180a-0000-1000-8000-00805f9b34fb"
+        ],
+        "transport": "ble"
+      },
+      "name": "device information service is not raven"
+    },
+    {
+      "expected": null,
+      "input": {
+        "service_uuids": [
+          "00001809-0000-1000-8000-00805f9b34fb",
+          "00001819-0000-1000-8000-00805f9b34fb"
+        ],
+        "transport": "ble"
+      },
+      "name": "health thermometer and location services are not raven"
+    },
+    {
+      "expected": null,
+      "input": {
+        "mfg": [
+          [
+            76,
+            "c809544e"
+          ]
+        ],
+        "transport": "ble"
+      },
+      "name": "flock bytes inside another maker's data"
+    },
+    {
+      "expected": null,
+      "input": {
+        "mfg": [
+          [
+            6,
+            "544e31323334"
+          ]
+        ],
+        "transport": "ble"
+      },
+      "name": "TN bytes inside another maker's data"
+    },
+    {
+      "expected": null,
+      "input": {
+        "mac": "aa:bb:cc:11:22:33",
+        "ssid": "Flock-Guest",
+        "transport": "wifi"
+      },
+      "name": "Flock-Guest network"
+    },
+    {
+      "expected": null,
+      "input": {
+        "name": "Fleet Farm Scale",
+        "transport": "ble"
+      },
+      "name": "word fleet in a name"
+    },
+    {
+      "expected": null,
+      "input": {
+        "name": "Reveal Speaker",
+        "transport": "ble"
+      },
+      "name": "word reveal in a name"
+    },
+    {
+      "expected": null,
+      "input": {
+        "name": "Coffee Beans",
+        "service_uuids": [
+          "0000abcd-0000-1000-8000-00805f9b34fb"
+        ],
+        "transport": "ble"
+      },
+      "name": "ordinary gadget"
+    },
+    {
+      "expected": null,
+      "input": {
+        "mac": "01:00:5e:00:00:01",
+        "transport": "wifi"
+      },
+      "name": "multicast address never matches a prefix"
+    },
     {
       "expected": {
-        "candidate": false,
+        "category": "camera",
+        "confidence": 85,
+        "family": "flock",
+        "signature_ids": "wifi.ssid.flock_format",
+        "strength": "strong"
+      },
+      "input": {
+        "mac": "aa:bb:cc:11:22:33",
+        "ssid": "flock-a1b2c3",
+        "transport": "wifi"
+      },
+      "name": "flock ssid format"
+    },
+    {
+      "expected": {
+        "category": "camera",
+        "confidence": 95,
+        "family": "flock",
+        "signature_ids": "wifi.ssid.flock_format",
+        "strength": "strong"
+      },
+      "input": {
+        "mac": "aa:bb:cc:11:22:33",
+        "rssi": -40,
+        "ssid": "Flock-A1B2C3",
+        "transport": "wifi"
+      },
+      "name": "flock ssid format strong signal"
+    },
+    {
+      "expected": {
+        "category": "camera",
+        "confidence": 85,
+        "family": "flock",
+        "signature_ids": "mac.flock",
+        "strength": "strong"
+      },
+      "input": {
+        "mac": "B4:1E:52:AA:BB:CC",
+        "transport": "wifi"
+      },
+      "name": "flock registered block"
+    },
+    {
+      "expected": {
+        "category": "camera",
         "confidence": 40,
-        "evidence": "medium",
-        "family": "flock"
+        "family": "flock",
+        "signature_ids": "mac.flock_module",
+        "strength": "possible"
       },
       "input": {
-        "flock_oui": true
-      }
+        "mac": "a4:cf:12:00:00:01",
+        "transport": "wifi"
+      },
+      "name": "shared module block is only possible"
     },
     {
       "expected": {
-        "candidate": false,
-        "confidence": 45,
-        "evidence": "medium",
-        "family": "flock"
+        "category": "camera",
+        "confidence": 65,
+        "family": "flock",
+        "signature_ids": "mac.flock_module+wifi.probe.wildcard",
+        "strength": "likely"
       },
       "input": {
-        "flock_name": true
-      }
+        "mac": "a4:cf:12:00:00:01",
+        "transport": "wifi",
+        "wildcard_probe": true
+      },
+      "name": "wildcard probe from a module block"
     },
     {
       "expected": {
-        "candidate": false,
-        "confidence": 60,
-        "evidence": "high",
-        "family": "flock"
+        "category": "camera",
+        "confidence": 65,
+        "family": "flock",
+        "signature_ids": "ble.company.flock",
+        "strength": "likely"
       },
       "input": {
-        "manufacturer": true
-      }
+        "mfg": [
+          [
+            2504,
+            "aabb"
+          ]
+        ],
+        "transport": "ble"
+      },
+      "name": "flock manufacturer alone"
     },
     {
       "expected": {
-        "candidate": false,
-        "confidence": 80,
-        "evidence": "high",
-        "family": "flock"
+        "category": "camera",
+        "confidence": 85,
+        "family": "flock",
+        "signature_ids": "ble.company.flock+ble.company.flock_serial",
+        "strength": "strong"
       },
       "input": {
-        "manufacturer": true,
-        "tn_serial": true
-      }
+        "mfg": [
+          [
+            2504,
+            "544e3132333435"
+          ]
+        ],
+        "transport": "ble"
+      },
+      "name": "flock manufacturer with TN serial"
     },
     {
       "expected": {
-        "candidate": false,
-        "confidence": 70,
-        "evidence": "medium",
-        "family": "raven"
+        "category": "camera",
+        "confidence": 85,
+        "family": "flock",
+        "signature_ids": "ble.name.flock+ble.name.flock_loose+ble.company.flock",
+        "strength": "strong"
       },
       "input": {
-        "raven_uuid_count": 1
-      }
+        "mfg": [
+          [
+            2504,
+            "aabb"
+          ]
+        ],
+        "name": "FS-1a2b3c",
+        "transport": "ble"
+      },
+      "name": "two independent likely signals become strong"
     },
     {
       "expected": {
-        "candidate": false,
-        "confidence": 90,
-        "evidence": "high",
-        "family": "raven"
+        "category": "camera",
+        "confidence": 40,
+        "family": "flock",
+        "signature_ids": "ble.name.flock_loose",
+        "strength": "possible"
       },
       "input": {
-        "raven_uuid_count": 3
-      }
+        "name": "Flock-Beacon-1",
+        "transport": "ble"
+      },
+      "name": "loose flock name is only possible"
     },
     {
       "expected": {
-        "candidate": true,
-        "confidence": 45,
-        "evidence": "candidate",
-        "family": "axon"
+        "category": "camera",
+        "confidence": 65,
+        "family": "raven",
+        "signature_ids": "ble.uuid.raven",
+        "strength": "likely"
       },
       "input": {
-        "axon": true
-      }
+        "service_uuids": [
+          "00003100-0000-1000-8000-00805f9b34fb"
+        ],
+        "transport": "ble"
+      },
+      "name": "one raven service"
     },
     {
       "expected": {
-        "candidate": true,
-        "confidence": 42,
-        "evidence": "candidate",
-        "family": "public-safety"
+        "category": "camera",
+        "confidence": 85,
+        "family": "raven",
+        "signature_ids": "ble.uuid.raven+ble.uuid.raven_multi",
+        "strength": "strong"
       },
       "input": {
-        "other": true
-      }
-    },
-    {
-      "expected_confidence": 100,
-      "input": {
-        "flock_name": true,
-        "flock_oui": true
-      }
+        "service_uuids": [
+          "00003100-0000-1000-8000-00805f9b34fb",
+          "00003200-0000-1000-8000-00805f9b34fb",
+          "00003300-0000-1000-8000-00805f9b34fb"
+        ],
+        "transport": "ble"
+      },
+      "name": "three raven services"
     },
     {
       "expected": {
-        "candidate": true,
-        "evidence": "candidate",
-        "family": "axon"
+        "category": "camera",
+        "confidence": 65,
+        "family": "shotspotter",
+        "signature_ids": "mac.shotspotter",
+        "strength": "likely"
       },
       "input": {
-        "axon": true,
-        "flock_name": true
-      }
+        "mac": "d4:11:d6:00:00:01",
+        "transport": "wifi"
+      },
+      "name": "shotspotter block"
+    },
+    {
+      "expected": {
+        "category": "police",
+        "confidence": 85,
+        "family": "axon",
+        "signature_ids": "ble.tag.bwc+ble.uuid.axon",
+        "strength": "strong"
+      },
+      "input": {
+        "service_data": [
+          [
+            "0000fe6c-0000-1000-8000-00805f9b34fb",
+            "425743444556494345"
+          ]
+        ],
+        "transport": "ble"
+      },
+      "name": "axon body-cam tag"
+    },
+    {
+      "expected": {
+        "category": "police",
+        "confidence": 65,
+        "family": "axon",
+        "signature_ids": "mac.axon",
+        "strength": "likely"
+      },
+      "input": {
+        "mac": "00:25:df:01:02:03",
+        "transport": "ble"
+      },
+      "name": "axon address block"
+    },
+    {
+      "expected": {
+        "category": "police",
+        "confidence": 40,
+        "family": "axon",
+        "signature_ids": "ble.name.axon",
+        "strength": "possible"
+      },
+      "input": {
+        "name": "Axon Body 3",
+        "transport": "ble"
+      },
+      "name": "axon name only stays possible"
+    },
+    {
+      "expected": {
+        "category": "police",
+        "confidence": 65,
+        "family": "axon",
+        "signature_ids": "wifi.ssid.axon",
+        "strength": "likely"
+      },
+      "input": {
+        "mac": "aa:bb:cc:11:22:33",
+        "ssid": "AB3-X81234567",
+        "transport": "wifi"
+      },
+      "name": "axon pairing network"
+    },
+    {
+      "expected": {
+        "category": "police",
+        "confidence": 40,
+        "family": "vehicle-router",
+        "signature_ids": "mac.vehicle_router",
+        "strength": "possible"
+      },
+      "input": {
+        "mac": "00:30:44:00:00:01",
+        "ssid": "bus-wifi",
+        "transport": "wifi"
+      },
+      "name": "vehicle router is only possible"
+    },
+    {
+      "expected": {
+        "category": "police",
+        "confidence": 40,
+        "family": "radar",
+        "signature_ids": "mac.radar",
+        "strength": "possible"
+      },
+      "input": {
+        "mac": "1c:82:59:d1:00:01",
+        "transport": "ble"
+      },
+      "name": "radar block with a longer prefix"
+    },
+    {
+      "expected": {
+        "category": "drone",
+        "confidence": 85,
+        "family": "remote-id",
+        "signature_ids": "ble.remoteid",
+        "strength": "strong"
+      },
+      "input": {
+        "service_data": [
+          [
+            "0000fffa-0000-1000-8000-00805f9b34fb",
+            "0d0102"
+          ]
+        ],
+        "transport": "ble"
+      },
+      "name": "bluetooth remote id"
+    },
+    {
+      "expected": {
+        "category": "drone",
+        "confidence": 85,
+        "family": "remote-id",
+        "signature_ids": "wifi.remoteid",
+        "strength": "strong"
+      },
+      "input": {
+        "mac": "aa:bb:cc:11:22:33",
+        "transport": "wifi",
+        "vendor_ies": [
+          "fa0bbc0d01f219"
+        ]
+      },
+      "name": "wifi remote id"
+    },
+    {
+      "expected": {
+        "category": "tracker",
+        "confidence": 65,
+        "family": "airtag",
+        "signature_ids": "ble.tracker.apple",
+        "strength": "likely"
+      },
+      "input": {
+        "mfg": [
+          [
+            76,
+            "12190011223344"
+          ]
+        ],
+        "transport": "ble"
+      },
+      "name": "separated airtag"
+    },
+    {
+      "expected": null,
+      "input": {
+        "mfg": [
+          [
+            76,
+            "1005011c"
+          ]
+        ],
+        "transport": "ble"
+      },
+      "name": "ordinary apple device"
+    },
+    {
+      "expected": {
+        "category": "tracker",
+        "confidence": 65,
+        "family": "google-tag",
+        "signature_ids": "ble.tracker.google",
+        "strength": "likely"
+      },
+      "input": {
+        "service_data": [
+          [
+            "0000feaa-0000-1000-8000-00805f9b34fb",
+            "41aabbcc"
+          ]
+        ],
+        "transport": "ble"
+      },
+      "name": "google tag away from its owner"
+    },
+    {
+      "expected": {
+        "category": "tracker",
+        "confidence": 65,
+        "family": "smarttag",
+        "signature_ids": "ble.tracker.samsung",
+        "strength": "likely"
+      },
+      "input": {
+        "service_uuids": [
+          "0000fd5a-0000-1000-8000-00805f9b34fb"
+        ],
+        "transport": "ble"
+      },
+      "name": "samsung smarttag"
+    },
+    {
+      "expected": {
+        "category": "tracker",
+        "confidence": 65,
+        "family": "tile",
+        "signature_ids": "ble.tracker.tile",
+        "strength": "likely"
+      },
+      "input": {
+        "service_uuids": [
+          "0000feed-0000-1000-8000-00805f9b34fb"
+        ],
+        "transport": "ble"
+      },
+      "name": "tile"
+    },
+    {
+      "expected": {
+        "category": "glasses",
+        "confidence": 65,
+        "family": "meta",
+        "signature_ids": "ble.glasses.luxottica",
+        "strength": "likely"
+      },
+      "input": {
+        "mfg": [
+          [
+            3411,
+            "01"
+          ]
+        ],
+        "transport": "ble"
+      },
+      "name": "ray-ban meta frames"
+    },
+    {
+      "expected": {
+        "category": "glasses",
+        "confidence": 65,
+        "family": "snap",
+        "signature_ids": "ble.glasses.snap",
+        "strength": "likely"
+      },
+      "input": {
+        "mfg": [
+          [
+            962,
+            "01"
+          ]
+        ],
+        "transport": "ble"
+      },
+      "name": "snap spectacles"
+    },
+    {
+      "expected": {
+        "category": "glasses",
+        "confidence": 40,
+        "family": "meta",
+        "signature_ids": "ble.glasses.meta_any",
+        "strength": "possible"
+      },
+      "input": {
+        "mfg": [
+          [
+            1422,
+            "01"
+          ]
+        ],
+        "transport": "ble"
+      },
+      "name": "meta headset is only possible"
     }
   ],
-  "catalog_hash": "nexflock-v1-passive",
-  "catalog_version": "nexflock-1",
-  "wifi": [
-    {
-      "expected": {
-        "candidate": true,
-        "confidence": 40,
-        "evidence": "candidate",
-        "family": "flock",
-        "method": "wifi_oui_addr2",
-        "signature_ids": "wifi.oui.flock"
-      },
-      "input": {
-        "oui_hit": true,
-        "rssi": -100,
-        "ssid": null,
-        "wildcard_probe": false
-      }
-    },
-    {
-      "expected": {
-        "candidate": false,
-        "confidence": 65,
-        "evidence": "high",
-        "family": "flock",
-        "method": "wifi_ssid_format",
-        "signature_ids": "wifi.ssid.flock_format"
-      },
-      "input": {
-        "oui_hit": false,
-        "rssi": -100,
-        "ssid": "flock-a1b2c3",
-        "wildcard_probe": false
-      }
-    },
-    {
-      "expected": {
-        "candidate": true,
-        "confidence": 50,
-        "evidence": "candidate",
-        "family": "flock",
-        "method": "wifi_ssid_keyword",
-        "signature_ids": "wifi.ssid.flock_keyword"
-      },
-      "input": {
-        "oui_hit": false,
-        "rssi": -100,
-        "ssid": "myflockapp",
-        "wildcard_probe": false
-      }
-    },
-    {
-      "expected": {
-        "candidate": false,
-        "confidence": 60,
-        "evidence": "medium",
-        "family": "flock",
-        "method": "wifi_wildcard_probe",
-        "signature_ids": "wifi.probe.wildcard+wifi.oui.flock"
-      },
-      "input": {
-        "oui_hit": true,
-        "rssi": -100,
-        "ssid": null,
-        "wildcard_probe": true
-      }
-    },
-    {
-      "expected_confidence": 50,
-      "input": {
-        "oui_hit": true,
-        "rssi": -40,
-        "ssid": null,
-        "wildcard_probe": false
-      }
-    }
-  ]
+  "catalog_hash": "nexflock-v2-rules",
+  "catalog_version": "nexflock-2"
 }

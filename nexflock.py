@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""nhnexflock - passive Flock Safety camera detector backend for the Nexus 5.
+"""nhnexflock - passive surveillance-gear detector backend for the Nexus 5.
 
 Wi-Fi-only NDJSON bridge for the Nexflock app. Imports nexhunt for the proven
 Nexmon radio primitives (ensure_monitor / set_channel / restore_wifi / _tshark
 / parse_aps / convert ...) and reimplements none of them. Runs the Wi-Fi half
-of the flock-cube signature catalog (catalog.py); the app runs the BLE half.
-Emits scored wifi_hit events and appends nexbase-shaped feed records to
+of the signature catalog (catalog.py); the app runs the BLE half.
+Emits scored wifi_hit events, wifi_seen updates for devices already found, and appends nexbase-shaped feed records to
 /sdcard/sandbox/feeds/nexflock-<phone_id>.ndjson on every hit, so the fleet
 index picks them up on the next `nexbase --json index` run.
 
@@ -19,6 +19,7 @@ import json
 import os
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
@@ -45,6 +46,8 @@ PROBE_REQ_FIELDS = [
     "-e", "wlan.sa", "-e", "wlan.ssid",
     "-e", "radiotap.dbm_antsignal", "-e", "wlan.ds.current_channel",
 ]
+TIME_FIELD = ["-e", "frame.time_epoch"]             # appended to both passes
+REMOTE_ID_IE = ("fa0bbc0d",)                        # ASTM F3411 vendor element
 
 
 def _json_emit(payload):
@@ -133,6 +136,7 @@ def detect(channels, dwell_ms=400, on_event=_json_emit, _popen=None):
     snap = os.path.join(scratch, "snap.pcap")
     proc = None
     hits, seen_aps, start = {}, set(), time.time()
+    since = start - 1.0                   # only score frames newer than this
     try:
         # ensure_monitor is inside the try/finally so a SIGTERM during the
         # monitor bring-up retry loop still fires _restore. Real bug found
@@ -143,6 +147,7 @@ def detect(channels, dwell_ms=400, on_event=_json_emit, _popen=None):
         launch = _popen or _default_tcpdump(raw)
         proc = launch()
         while True:
+            cycle_start = time.time()
             for channel in channels:
                 nexhunt.set_channel(channel)
                 time.sleep(dwell)
@@ -153,10 +158,14 @@ def detect(channels, dwell_ms=400, on_event=_json_emit, _popen=None):
                 except nexhunt.NexhuntError:
                     converted = False                 # torn tail; retry next cycle
                 if converted:
-                    _process_beacons(
-                        snap, hits, seen_aps, on_event, phone_id, feed_file)
-                    _process_probe_reqs(
-                        snap, hits, on_event, phone_id, feed_file)
+                    fresh = {}
+                    _process_beacons(snap, since, hits, fresh, seen_aps,
+                                     on_event, phone_id, feed_file)
+                    _process_probe_reqs(snap, since, hits, fresh, on_event,
+                                        phone_id, feed_file)
+                    for mac, seen in fresh.items():
+                        on_event({"event": "wifi_seen", "mac": mac, **seen})
+                    since = cycle_start - 1.0
             on_event({"event": "detect_tick",
                       "elapsed": int(time.time() - start),
                       "channel": channels[-1], "aps_seen": len(seen_aps),
@@ -179,76 +188,142 @@ def detect(channels, dwell_ms=400, on_event=_json_emit, _popen=None):
     return 0
 
 
+def vendor_ies(path, prefixes, since=0.0):
+    """{transmitter_mac: ie_hex} for vendor elements starting with `prefixes`
+    in the beacons of a classic pcap (plain 802.11 or radiotap)."""
+    found = {}
+    try:
+        with open(path, "rb") as fh:
+            header = fh.read(24)
+            if len(header) < 24:
+                return found
+            order = "<" if header[:4] in (b"\xd4\xc3\xb2\xa1",
+                                          b"\x4d\x3c\xb2\xa1") else ">"
+            linktype = struct.unpack(order + "I", header[20:24])[0]
+            while True:
+                record = fh.read(16)
+                if len(record) < 16:
+                    return found
+                seconds, _, length, _ = struct.unpack(order + "IIII", record)
+                if seconds and seconds < int(since):
+                    fh.seek(length, 1)
+                    continue
+                frame = fh.read(length)
+                if linktype == 127 and len(frame) >= 4:      # radiotap
+                    frame = frame[struct.unpack("<H", frame[2:4])[0]:]
+                if len(frame) < 36 or frame[0] not in (0x80, 0x50):
+                    continue
+                offset = 36                    # header 24 + fixed fields 12
+                while offset + 2 <= len(frame):
+                    tag, size = frame[offset], frame[offset + 1]
+                    body = frame[offset + 2:offset + 2 + size]
+                    offset += 2 + size
+                    if tag != 221 or len(body) != size:
+                        continue
+                    value = body.hex()
+                    if value.startswith(prefixes):
+                        mac = ":".join("%02x" % b for b in frame[10:16])
+                        found[mac] = value
+    except OSError:
+        return found
+
+
+def _is_recent(parts, index, since):
+    """True unless the line's frame time is known and older than `since`."""
+    try:
+        return float(parts[index]) >= since
+    except (IndexError, ValueError):
+        return True
+
+
 def _emit_hit(on_event, phone_id, feed_file, score, *, mac, ssid, channel,
-              rssi, enc):
+              rssi, enc, ie=""):
     """Emit one wifi_hit NDJSON event and append the backend variant
     (sighting + timeline) to the nexbase feed. Best-effort feed write; a
     failed append never crashes the stream."""
     seen_at = time.time()
-    on_event({"event": "wifi_hit", "mac": mac, "oui": mac[:8],
-              "ssid": ssid, "channel": channel, "rssi": rssi,
-              "family": score.family, "method": score.method,
-              "signature_ids": score.signature_ids,
-              "confidence": score.confidence, "evidence": score.evidence,
-              "candidate": score.candidate, "seen_at": seen_at})
+    event = {"event": "wifi_hit", "mac": mac, "oui": mac[:8],
+             "ssid": ssid, "channel": channel, "rssi": rssi,
+             "category": score.category, "family": score.family,
+             "strength": score.strength, "label": score.label,
+             "method": score.method, "signature_ids": score.signature_ids,
+             "confidence": score.confidence, "evidence": score.evidence,
+             "candidate": score.candidate, "seen_at": seen_at}
+    if ie:
+        event["vendor_ie"] = ie
+    on_event(event)
     records = feed.feed_records_for_wifi(
         score, mac=mac, phone_id=phone_id, ssid=ssid, channel=channel,
         rssi=rssi, seen_at=seen_at, enc=enc, include_alert=False)
+    if not records:
+        return
     try:
         feed.append(feed_file, records)
     except (OSError, IOError):
         pass
 
 
-def _process_beacons(snap, hits, seen_aps, on_event, phone_id, feed_file):
-    """Score every beacon in `snap` against the catalog; emit any new or
-    confidence-improved hit."""
-    parsed = nexhunt.parse_aps(
-        nexhunt._tshark(snap, BEACON_FILTER, nexhunt.TSHARK_AP_FIELDS))
-    for bssid, info in parsed.items():
+def _report(hits, fresh, on_event, phone_id, feed_file, score, *, mac, ssid,
+            channel, rssi, enc, ie=""):
+    """A new or stronger match becomes wifi_hit; a known one is remembered in
+    `fresh` so its current signal is sent as wifi_seen (drives homing)."""
+    if score.confidence > hits.get(mac, (0, ""))[0]:
+        hits[mac] = (score.confidence, score.family)
+        _emit_hit(on_event, phone_id, feed_file, score, mac=mac, ssid=ssid,
+                  channel=channel, rssi=rssi, enc=enc, ie=ie)
+        return
+    seen = {"rssi": rssi, "channel": channel, "family": hits[mac][1]}
+    if ie:
+        seen["vendor_ie"] = ie
+    fresh[mac] = seen
+
+
+def _process_beacons(snap, since, hits, fresh, seen_aps, on_event, phone_id,
+                     feed_file):
+    """Score every recent beacon in `snap` against the catalog."""
+    lines = nexhunt._tshark(snap, BEACON_FILTER,
+                            nexhunt.TSHARK_AP_FIELDS + TIME_FIELD)
+    recent = [line for line in lines
+              if _is_recent(line.rstrip("\n").split("\t"), 6, since)]
+    ies = vendor_ies(snap, REMOTE_ID_IE, since)
+    for bssid, info in nexhunt.parse_aps(recent).items():
         seen_aps.add(bssid)
         ssid = info.get("ssid") or ""
+        if ssid == "<hidden>":
+            ssid = ""
         rssi = info.get("signal", -100)
-        channel = info.get("channel", 0)
-        enc = info.get("enc", "")
-        oui_hit = catalog.match_wifi_oui_text(bssid)
-        score = catalog.score_wifi(oui_hit=oui_hit, ssid=ssid,
-                                    wildcard_probe=False, rssi=rssi)
-        if score.confidence < 40:
+        ie = ies.get(bssid.lower(), "")
+        score = catalog.evaluate("wifi", mac=bssid, ssid=ssid, rssi=rssi,
+                                 vendor_ies=[ie] if ie else [])
+        if score is None:
             continue
-        if score.confidence <= hits.get(bssid, 0):
-            continue                                  # not new, not stronger
-        hits[bssid] = score.confidence
-        _emit_hit(on_event, phone_id, feed_file, score,
-                  mac=bssid, ssid=ssid, channel=channel, rssi=rssi, enc=enc)
+        _report(hits, fresh, on_event, phone_id, feed_file, score,
+                mac=bssid, ssid=ssid, channel=info.get("channel", 0),
+                rssi=rssi, enc=info.get("enc", ""), ie=ie)
 
 
-def _process_probe_reqs(snap, hits, on_event, phone_id, feed_file):
-    """Score every wildcard probe (empty SSID + matching-OUI transmitter)."""
-    lines = nexhunt._tshark(snap, PROBE_REQ_FILTER, PROBE_REQ_FIELDS)
+def _process_probe_reqs(snap, since, hits, fresh, on_event, phone_id,
+                        feed_file):
+    """Score every recent wildcard probe (empty SSID)."""
+    lines = nexhunt._tshark(snap, PROBE_REQ_FILTER,
+                            PROBE_REQ_FIELDS + TIME_FIELD)
     seen_this_pass = set()
     for line in lines:
         parts = line.rstrip("\n").split("\t")
-        if len(parts) < 2:
+        if len(parts) < 2 or parts[1] or not _is_recent(parts, 4, since):
             continue
         sa = parts[0].lower()
-        ssid_hex = parts[1]
-        if ssid_hex:                                  # not wildcard
-            continue
-        if not catalog.match_wifi_oui_text(sa):
-            continue
         if sa in seen_this_pass:
             continue
         seen_this_pass.add(sa)
         rssi = int(parts[2]) if len(parts) > 2 and parts[2] else -100
         channel = int(parts[3]) if len(parts) > 3 and parts[3] else 0
-        score = catalog.score_wifi(oui_hit=True, ssid=None,
-                                    wildcard_probe=True, rssi=rssi)
-        if score.confidence <= hits.get(sa, 0):
+        score = catalog.evaluate("wifi", mac=sa, wildcard_probe=True,
+                                 rssi=rssi)
+        if score is None:
             continue
-        hits[sa] = score.confidence
-        _emit_hit(on_event, phone_id, feed_file, score,
-                  mac=sa, ssid="", channel=channel, rssi=rssi, enc="")
+        _report(hits, fresh, on_event, phone_id, feed_file, score,
+                mac=sa, ssid="", channel=channel, rssi=rssi, enc="")
 
 
 def _sigterm_stops(_signum, _frame):
@@ -298,7 +373,7 @@ def json_mode(argv):
     return 1
 
 
-USAGE = """nhnexflock - passive Flock Safety camera detector (Nexus 5 / Kali chroot)
+USAGE = """nhnexflock - passive surveillance-gear detector (Nexus 5 / Kali chroot)
 
   python3 nhnexflock --json preflight
   python3 nhnexflock --json detect --channels 1 6 11 --dwell-ms 400

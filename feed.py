@@ -25,7 +25,10 @@ import os
 
 
 FEED_APP_NAME = "nexflock"
-ALERT_TYPE = "flock_camera_detected"
+FLOCK_ALERT_TYPE = "flock_camera_detected"
+# Trackers and smart glasses are other people's personal devices: they stay on
+# the phone and never enter the fleet index.
+FEED_CATEGORIES = ("police", "camera", "drone")
 
 
 def feed_path(sdcard_root, phone_id):
@@ -34,13 +37,19 @@ def feed_path(sdcard_root, phone_id):
         sdcard_root, "sandbox", "feeds", "nexflock-%s.ndjson" % phone_id)
 
 
-def severity_for(score):
-    """Map a WifiScoreResult or BleScoreResult to a nexbase alert severity.
+def alert_type(score):
+    """Flock keeps the type nexbase already knows; others use the category."""
+    if score.family == "flock":
+        return FLOCK_ALERT_TYPE
+    return "%s_detected" % score.category
 
-    high  → evidence='high' and not candidate  (Flock manufacturer, Raven 3+)
-    low   → candidate=True                     (Axon, public-safety, keyword)
-    medium → everything else confirmed         (Flock name, OUI, Raven 1-2)
-    """
+
+def _shareable(score):
+    return score.category in FEED_CATEGORIES
+
+
+def severity_for(score):
+    """Strong -> high, Likely -> medium, Possible -> low."""
     if score.candidate:
         return "low"
     if score.evidence == "high":
@@ -67,7 +76,7 @@ def _alert_record(score, *, mac, phone_id, ssid, channel, seen_at,
     return {
         "record": "alert",
         "dedup_key": _dedup_key(score, mac),
-        "type": ALERT_TYPE,
+        "type": alert_type(score),
         "severity": severity_for(score),
         "bssid": _norm_mac(mac),
         "ssid": ssid or "",
@@ -93,7 +102,8 @@ def _timeline_record(score, *, mac, phone_id, seen_at, protocol_note):
         "record": "timeline",
         "ts": seen_at,
         "app": FEED_APP_NAME,
-        "kind": "flock_detected",
+        "kind": "flock_detected" if score.family == "flock"
+                else "%s_detected" % score.category,
         "bssid": _norm_mac(mac),
         "detail": detail,
         "phone_id": phone_id,
@@ -105,8 +115,8 @@ def feed_records_for_wifi(score, *, mac, phone_id, ssid, channel, rssi,
                            lat=None, lon=None, acc=None,
                            include_alert=False):
     """Nexbase records for one Wi-Fi hit. Returns 2 records (backend) or 3
-    (app, with alert). Empty list if `score` is below the emit threshold."""
-    if score.confidence < 40:
+    (app, with alert). Empty list for categories that stay on the phone."""
+    if not _shareable(score):
         return []
     sighting = {
         "record": "sighting",
@@ -140,8 +150,8 @@ def feed_records_for_ble(score, *, address, phone_id, name, rssi, seen_at,
                           company_id=None, service_uuids=None,
                           lat=None, lon=None, acc=None, include_alert=True):
     """Nexbase records for one BLE hit. Returns 2 records (no alert) or 3.
-    Empty list if `score` is below the emit threshold."""
-    if score.confidence < 40:
+    Empty list for categories that stay on the phone."""
+    if not _shareable(score):
         return []
     ble = {
         "record": "ble",

@@ -2,7 +2,6 @@ package com.cypher.nexflock
 
 import android.app.Application
 import android.bluetooth.le.ScanResult
-import android.os.ParcelUuid
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.cypher.nexflock.ui.state.Detection
@@ -246,6 +245,7 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
             // state.parkChannel being non-null (set by startPark).
             when (event.name) {
                 "wifi_hit" -> onWifiHit(event.payload)
+                "wifi_seen" -> onWifiSeen(event.payload)
                 "detect_tick" -> {
                     _core.update { reduceUi(it, event) }
                     indexer.tickLive()
@@ -282,10 +282,13 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
     private fun onWifiHit(p: JSONObject) {
         val fix = _core.value.gps
         val now = System.currentTimeMillis()
+        val remote = RemoteId.fromWifiVendorIe(p.optString("vendor_ie"))
         val det = Detection(
             mac = p.optString("mac"),
             protocol = "wifi_2_4ghz",
+            category = p.optString("category", "camera"),
             family = p.optString("family"),
+            label = p.optString("label"),
             method = p.optString("method"),
             signatureIds = p.optString("signature_ids"),
             ssid = p.optString("ssid"),
@@ -296,12 +299,35 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
             frequency = channelToMhz(p.optInt("channel")),
             confidence = p.optInt("confidence"),
             candidate = p.optBoolean("candidate"),
+            droneId = remote?.id,
+            droneLat = remote?.lat, droneLon = remote?.lon,
+            operatorLat = remote?.operatorLat, operatorLon = remote?.operatorLon,
             firstSeenMs = now,
             lastSeenMs = now,
             lat = fix?.lat, lon = fix?.lon, accuracy = fix?.accuracy,
         )
         _core.update { upsertDetection(it, det) }
         viewModelScope.launch(Dispatchers.IO) { feedWriter.appendDetection(det) }
+    }
+
+    /** A device already found was heard again: refresh its signal and, for
+     *  drones, the position it reports. */
+    private fun onWifiSeen(p: JSONObject) {
+        val mac = p.optString("mac")
+        val family = p.optString("family")
+        val known = _core.value.detections.firstOrNull {
+            it.protocol.startsWith("wifi") && it.family == family &&
+                it.mac.equals(mac, ignoreCase = true)
+        } ?: return
+        val remote = RemoteId.fromWifiVendorIe(p.optString("vendor_ie"))
+        val fix = _core.value.gps
+        val rssi = p.optInt("rssi", known.lastRssi)
+        _core.update { upsertDetection(it, known.copy(
+            rssi = rssi, lastRssi = rssi, lastSeenMs = System.currentTimeMillis(),
+            lat = fix?.lat, lon = fix?.lon, accuracy = fix?.accuracy,
+            droneLat = remote?.lat, droneLon = remote?.lon,
+            operatorLat = remote?.operatorLat, operatorLon = remote?.operatorLon,
+        )) }
     }
 
     // --- GPS callback -----------------------------------------------------
@@ -321,22 +347,21 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onBleScanResult(result: ScanResult) {
         val address = result.device.address ?: return
-        val name = result.scanRecord?.deviceName.orEmpty()
-        val uuids = result.scanRecord?.serviceUuids
-            ?.map { p: ParcelUuid -> p.uuid.toString() } ?: emptyList()
-        val uuidsString = BleScoring.uuidsToString(uuids)
-        val mfgHex = manufacturerHex(result)
-        val fix = _core.value.gps
-        val now = System.currentTimeMillis()
+        val record = result.scanRecord
         val classified = BleScoring.classify(
             catalog = catalog,
             address = address,
-            name = name,
-            serviceUuids = uuidsString,
-            manufacturerHex = mfgHex,
+            name = record?.deviceName,
+            serviceUuids = record?.serviceUuids?.map { it.uuid.toString() } ?: emptyList(),
+            serviceData = record?.serviceData?.map { (uuid, data) ->
+                uuid.uuid.toString() to (data?.toHex() ?: "")
+            } ?: emptyList(),
+            mfg = record?.manufacturerSpecificData?.let { sparse ->
+                (0 until sparse.size()).map { sparse.keyAt(it) to sparse.valueAt(it).toHex() }
+            } ?: emptyList(),
             rssi = result.rssi,
-            nowMs = now,
-            fix = fix,
+            nowMs = System.currentTimeMillis(),
+            fix = _core.value.gps,
         )
         when (classified) {
             is BleScoring.Classified.Hit -> {
@@ -351,16 +376,7 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun manufacturerHex(result: ScanResult): String {
-        val sa = result.scanRecord?.manufacturerSpecificData ?: return ""
-        val parts = mutableListOf<String>()
-        for (i in 0 until sa.size()) {
-            val companyId = sa.keyAt(i)
-            val data = sa.valueAt(i)
-            parts += BleScoring.manufacturerToHex(companyId, data)
-        }
-        return parts.joinToString(" ")
-    }
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     override fun onCleared() {
         super.onCleared()

@@ -92,6 +92,11 @@ class SessionStore(private val file: File) {
         put("firstSeenMs", d.firstSeenMs); put("lastSeenMs", d.lastSeenMs)
         d.lat?.let { put("lat", it) }; d.lon?.let { put("lon", it) }
         d.accuracy?.let { put("accuracy", it.toDouble()) }
+        put("category", d.category); put("label", d.label); put("lastRssi", d.lastRssi)
+        d.droneId?.let { put("droneId", it) }
+        d.droneLat?.let { put("droneLat", it) }; d.droneLon?.let { put("droneLon", it) }
+        d.operatorLat?.let { put("operatorLat", it) }
+        d.operatorLon?.let { put("operatorLon", it) }
     }
 
     private fun unknownToJson(u: Unknown) = JSONObject().apply {
@@ -152,7 +157,22 @@ class SessionStore(private val file: File) {
         lat = if (o.has("lat")) o.optDouble("lat") else null,
         lon = if (o.has("lon")) o.optDouble("lon") else null,
         accuracy = if (o.has("accuracy")) o.optDouble("accuracy").toFloat() else null,
+        // Runs saved before categories existed: Axon and public safety were
+        // the only non-camera families.
+        category = o.optString("category").ifEmpty {
+            if (o.optString("family") in setOf("axon", "public-safety")) "police" else "camera"
+        },
+        label = o.optString("label"),
+        lastRssi = o.optInt("lastRssi", o.optInt("rssi", -127)),
+        droneId = o.optString("droneId").ifEmpty { null },
+        droneLat = o.optDoubleOrNull("droneLat"),
+        droneLon = o.optDoubleOrNull("droneLon"),
+        operatorLat = o.optDoubleOrNull("operatorLat"),
+        operatorLon = o.optDoubleOrNull("operatorLon"),
     )
+
+    private fun JSONObject.optDoubleOrNull(key: String): Double? =
+        if (has(key)) optDouble(key) else null
 
     private fun unknownFromJson(o: JSONObject) = Unknown(
         address = o.optString("address"),

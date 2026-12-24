@@ -41,7 +41,23 @@ data class Detection(
     val lat: Double? = null,
     val lon: Double? = null,
     val accuracy: Float? = null,
+    val category: String = "camera",        // police | camera | drone | tracker | glasses
+    val label: String = "",                 // plain-language name from the rule
+    val lastRssi: Int = rssi,               // newest reading; rssi keeps the loudest
+    val droneId: String? = null,            // Remote ID, as the drone reports it
+    val droneLat: Double? = null,
+    val droneLon: Double? = null,
+    val operatorLat: Double? = null,
+    val operatorLon: Double? = null,
 ) {
+    /** Word shown to people instead of a number. */
+    val strength: String get() = when (evidence) {
+        "high" -> "Strong"
+        "medium" -> "Likely"
+        else -> "Possible"
+    }
+    /** Identity used for upsert, alerts and homing. */
+    val key: String get() = "${mac.lowercase()}|$protocol|$family"
     val located: Boolean get() = lat != null && lon != null
     val oui: String get() = if (mac.length >= 8) mac.substring(0, 8) else ""
 }
@@ -148,6 +164,16 @@ fun upsertDetection(state: UiState, det: Detection): UiState {
             // Merge method and signature_ids uniquely.
             method = mergeTokens(prev.method, det.method),
             signatureIds = mergeTokens(prev.signatureIds, det.signatureIds),
+            lastRssi = det.lastRssi,
+            label = if (evidenceRank(det.evidence) > evidenceRank(prev.evidence)) det.label else prev.label,
+            ssid = det.ssid.ifEmpty { prev.ssid },
+            name = det.name.ifEmpty { prev.name },
+            // Remote ID arrives a few fields at a time; newest non-null wins.
+            droneId = det.droneId ?: prev.droneId,
+            droneLat = det.droneLat ?: prev.droneLat,
+            droneLon = det.droneLon ?: prev.droneLon,
+            operatorLat = det.operatorLat ?: prev.operatorLat,
+            operatorLon = det.operatorLon ?: prev.operatorLon,
         )
     } else {
         det.copy(

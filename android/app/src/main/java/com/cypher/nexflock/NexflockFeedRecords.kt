@@ -15,7 +15,9 @@ import org.json.JSONObject
  */
 object NexflockFeedRecords {
     private const val FEED_APP_NAME = "nexflock"
-    private const val ALERT_TYPE = "flock_camera_detected"
+    private const val FLOCK_ALERT_TYPE = "flock_camera_detected"
+    /** Trackers and glasses are other people's devices: phone only. */
+    private val FEED_CATEGORIES = setOf("police", "camera", "drone")
 
     /** Mirrors feed.py:severity_for. */
     fun severityFor(det: Detection): String = when {
@@ -36,6 +38,8 @@ object NexflockFeedRecords {
      *  timeline). */
     fun recordsFor(det: Detection, phoneId: String,
                     includeAlert: Boolean = true): List<JSONObject> {
+        if (det.category !in FEED_CATEGORIES) return emptyList()
+        val flock = det.family == "flock"
         val seenAt = det.lastSeenMs / 1000.0
         val out = mutableListOf<JSONObject>()
 
@@ -85,7 +89,7 @@ object NexflockFeedRecords {
             out += JSONObject().apply {
                 put("record", "alert")
                 put("dedup_key", dedupKey(det))
-                put("type", ALERT_TYPE)
+                put("type", if (flock) FLOCK_ALERT_TYPE else "${det.category}_detected")
                 put("severity", severityFor(det))
                 put("bssid", normMac(det.mac))
                 put("ssid", det.ssid)
@@ -108,7 +112,7 @@ object NexflockFeedRecords {
             put("record", "timeline")
             put("ts", seenAt)
             put("app", FEED_APP_NAME)
-            put("kind", "flock_detected")
+            put("kind", if (flock) "flock_detected" else "${det.category}_detected")
             put("bssid", normMac(det.mac))
             put("detail",
                 "${det.family.replaceFirstChar { it.uppercase() }} " +

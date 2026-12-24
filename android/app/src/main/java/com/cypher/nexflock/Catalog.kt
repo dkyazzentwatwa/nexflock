@@ -4,188 +4,180 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStream
 
+/** One Wi-Fi or Bluetooth observation, before scoring. Hex strings are lowercase. */
+data class Sighting(
+    val transport: String,                  // "wifi" | "ble"
+    val mac: String = "",
+    val ssid: String = "",
+    val name: String = "",
+    val mfg: List<Pair<Int, String>> = emptyList(),            // companyId, data
+    val serviceUuids: List<String> = emptyList(),
+    val serviceData: List<Pair<String, String>> = emptyList(), // uuid, data
+    val vendorIes: List<String> = emptyList(),
+    val wildcardProbe: Boolean = false,
+    val rssi: Int = -100,
+)
+
+data class Match(
+    val category: String,
+    val family: String,
+    val strength: String,                   // "possible" | "likely" | "strong"
+    val confidence: Int,
+    val evidence: String,
+    val candidate: Boolean,
+    val method: String,
+    val signatureIds: String,
+    val label: String,
+)
+
 /**
- * Kotlin mirror of nexflock/catalog.py. Loads the same catalog.json (bundled
- * as an asset) and applies the flock-cube BLE scoring policy verbatim
- * (processBle at src/detector.cpp:481-570), including the Axon-always-candidate
- * clobber and the +20 multi-signal / +10 RSSI bumps.
- *
- * The Python side owns Wi-Fi scoring (backend). This Kotlin side owns BLE
- * scoring (app) because BLE runs in-app via BluetoothLeScanner.
- *
- * Cross-language parity is fixture-tested: test/resources/catalog_golden.json
- * is written by test_nexflock.py::TestKotlinGolden and read by
- * CatalogTest.kt — any change to either side without reconciling fails a
- * test on both sides.
+ * Kotlin evaluator for catalog.json, the twin of catalog.py. Parity is checked
+ * against catalog_golden.json by CatalogTest.
  */
 class Catalog(json: JSONObject) {
     val version: String = json.optString("version")
     val hash: String = json.optString("hash")
+    val sources: List<String> = json.optJSONArray("sources").strings()
 
-    private val wifiOuis: Set<String> =
-        json.optJSONArray("wifi_ouis").toStringList().map { it.lowercase() }.toSet()
-    private val flockText: List<String> =
-        json.optJSONArray("flock_text").toStringList()
-    private val flockBleNames: List<String> =
-        json.optJSONArray("flock_ble_names").toStringList()
-    private val axonBleNames: List<String> =
-        json.optJSONArray("axon_ble_names").toStringList()
-    private val otherBleNames: List<String> =
-        json.optJSONArray("other_ble_names").toStringList()
-    private val ravenUuids: List<String> =
-        json.optJSONArray("raven_uuids").toStringList().map { it.lowercase() }
-    private val manufacturerFlockHex: List<String> =
-        json.optJSONArray("manufacturer_flock_hex").toStringList().map { it.lowercase() }
-    private val manufacturerTnSerialHex: List<String> =
-        json.optJSONArray("manufacturer_tn_serial_hex").toStringList().map { it.lowercase() }
-    val entries: List<Entry> = json.optJSONArray("entries").let { arr ->
-        (0 until (arr?.length() ?: 0)).map { i ->
-            val e = arr!!.getJSONObject(i)
-            Entry(
-                id = e.optString("id"),
-                family = e.optString("family"),
-                tier = e.optString("tier"),
-                note = e.optString("note"),
-                active = e.optBoolean("active", true),
-            )
-        }
-    }
+    data class Category(val id: String, val title: String, val what: String, val not: String)
 
-    data class Entry(val id: String, val family: String, val tier: String,
-                     val note: String, val active: Boolean)
-
-    // --- matchers ---------------------------------------------------------
-
-    /** True iff mac's first three bytes match a known Flock/vendor OUI.
-     *  Also rejects group/local addresses (bit 0 of first byte set). */
-    fun matchWifiOui(mac: ByteArray): Boolean {
-        if (mac.size < 3) return false
-        if (mac[0].toInt() and 0x01 != 0) return false
-        val prefix = "%02x:%02x:%02x".format(
-            mac[0].toInt() and 0xff, mac[1].toInt() and 0xff, mac[2].toInt() and 0xff)
-        return prefix in wifiOuis
-    }
-
-    fun matchWifiOuiText(mac: String?): Boolean {
-        if (mac == null || mac.length < 8) return false
-        return mac.substring(0, 8).lowercase() in wifiOuis
-    }
-
-    private fun containsAny(text: String?, needles: List<String>): Boolean {
-        if (text.isNullOrEmpty()) return false
-        val lower = text.lowercase()
-        return needles.any { it.isNotEmpty() && lower.contains(it.lowercase()) }
-    }
-
-    fun containsFlockText(text: String?): Boolean = containsAny(text, flockText)
-    fun matchesFlockName(text: String?): Boolean = containsAny(text, flockBleNames)
-    fun matchesAxonName(text: String?): Boolean = containsAny(text, axonBleNames)
-    fun matchesOtherName(text: String?): Boolean = containsAny(text, otherBleNames)
-
-    fun countRavenUuids(uuidText: String?): Int {
-        if (uuidText.isNullOrEmpty()) return 0
-        val lower = uuidText.lowercase()
-        return ravenUuids.count { lower.contains(it) }
-    }
-
-    /** Returns (matches, tnSerial). See flock-cube catalog.cpp:118-123. */
-    fun matchManufacturer(hexText: String?): Pair<Boolean, Boolean> {
-        if (hexText.isNullOrEmpty()) return false to false
-        val lower = hexText.lowercase()
-        val mfg = manufacturerFlockHex.any { lower.contains(it) }
-        val tn = manufacturerTnSerialHex.any { lower.contains(it) }
-        return (mfg || tn) to tn
-    }
-
-    // --- BLE scoring — mirror of catalog.py:score_ble ---------------------
-
-    data class BleScoreResult(
-        val confidence: Int,
-        val family: String,
-        val method: String,
-        val signatureIds: String,
-        val candidate: Boolean,
-        val evidence: String,
+    data class Rule(
+        val id: String, val category: String, val family: String, val kind: String,
+        val values: List<String>, val strength: String, val label: String,
+        val explain: String, val data: Regex?, val minMatches: Int, val transport: String?,
     )
 
-    fun scoreBle(
-        flockOui: Boolean = false,
-        flockName: Boolean = false,
-        numericName: Boolean = false,
-        manufacturer: Boolean = false,
-        tnSerial: Boolean = false,
-        ravenUuidCount: Int = 0,
-        axon: Boolean = false,
-        other: Boolean = false,
-        rssi: Int = -100,
-    ): BleScoreResult {
-        var confidence = 0
-        var family = "public-safety"
-        var candidate = true
-        var evidence = "candidate"
-        val methods = mutableListOf<String>()
-        val ids = mutableListOf<String>()
+    val categories: List<Category> = json.optJSONArray("categories").objects().map {
+        Category(it.getString("id"), it.getString("title"), it.getString("what"), it.getString("not"))
+    }
 
-        if (flockOui) {
-            confidence += 40; family = "flock"; candidate = false; evidence = "medium"
-            methods += "ble_flock_oui"; ids += "ble.oui.flock"
-        }
-        if (flockName) {
-            confidence += 45; family = "flock"; candidate = false; evidence = "medium"
-            methods += "ble_flock_name"; ids += "ble.name.flock"
-        }
-        if (numericName) {
-            confidence += 15
-            methods += "ble_numeric_name"; ids += "ble.name.numeric_candidate"
-        }
-        if (manufacturer) {
-            confidence += if (tnSerial) 80 else 60
-            family = "flock"; candidate = false; evidence = "high"
-            methods += "ble_manufacturer"
-            ids += if (tnSerial) "ble.manufacturer.tn_serial" else "ble.manufacturer.0x09c8"
-        }
-        if (ravenUuidCount > 0) {
-            confidence += if (ravenUuidCount >= 3) 90 else 70
-            family = "raven"; candidate = false
-            evidence = if (ravenUuidCount >= 3) "high" else "medium"
-            methods += "ble_raven_uuid"; ids += "ble.uuid.raven"
-        }
-        if (axon) {
-            // Load-bearing invariant — clobbers family unconditionally.
-            confidence = maxOf(confidence, 45)
-            family = "axon"; candidate = true; evidence = "candidate"
-            methods += "ble_axon_name_candidate"; ids += "ble.name.axon_candidate"
-        } else if (other && family == "public-safety") {
-            confidence = maxOf(confidence, 42)
-            family = "public-safety"
-            methods += "ble_other_public_safety_candidate"
-            ids += "ble.name.public_safety_candidate"
-        }
-
-        if (methods.size > 1) confidence = minOf(100, confidence + 20)
-        if (rssi > -50 && confidence > 0) confidence = minOf(100, confidence + 10)
-
-        return BleScoreResult(
-            confidence = confidence,
-            family = family,
-            method = methods.joinToString("+"),
-            signatureIds = ids.joinToString("+"),
-            candidate = candidate,
-            evidence = evidence,
+    val rules: List<Rule> = json.optJSONArray("rules").objects().map {
+        Rule(
+            id = it.getString("id"), category = it.getString("category"),
+            family = it.getString("family"), kind = it.getString("kind"),
+            values = it.optJSONArray("values").strings(),
+            strength = it.getString("strength"), label = it.getString("label"),
+            explain = it.getString("explain"),
+            data = it.optString("data").takeIf { d -> d.isNotEmpty() }?.let(::Regex),
+            minMatches = it.optInt("min_matches", 1),
+            transport = it.optString("transport").takeIf { t -> t.isNotEmpty() },
         )
     }
 
+    // Compiled once: Bluetooth adverts arrive many times a second.
+    private val patterns: Map<String, List<Regex>> = rules
+        .filter { it.kind == "ssid" || it.kind == "ble_name" }
+        .associate { r -> r.id to r.values.map { Regex(it, RegexOption.IGNORE_CASE) } }
+
+    private val prefixes: Map<String, List<String>> = rules
+        .filter { it.kind == "mac_prefix" || it.kind == "wildcard_probe" }
+        .associate { r -> r.id to r.values.map(::hexMac) }
+
+    private val companies: Map<String, Set<Int>> = rules
+        .filter { it.kind == "company_id" }
+        .associate { r -> r.id to r.values.map { it.toInt() }.toSet() }
+
+    fun ruleFor(signatureIds: String): Rule? {
+        val ids = signatureIds.split("+").toSet()
+        return rules.filter { it.id in ids }.maxByOrNull { rank(it.strength) }
+    }
+
+    fun evaluate(s: Sighting): Match? {
+        val matched = rules.filter { matches(it, s) }
+        if (matched.isEmpty()) return null
+        var best = matched[0]
+        for (r in matched) if (rank(r.strength) > rank(best.strength)) best = r
+        val same = matched.filter { it.family == best.family }
+        var rank = rank(best.strength)
+        if (rank == 2 && same.filter { rank(it.strength) >= 2 }.map { it.kind }.toSet().size >= 2) {
+            rank = 3                        // two independent kinds of evidence
+        }
+        var confidence = when (rank) { 3 -> 85; 2 -> 65; else -> 40 }
+        if (s.rssi > -50) confidence = minOf(100, confidence + 10)
+        return Match(
+            category = best.category, family = best.family,
+            strength = when (rank) { 3 -> "strong"; 2 -> "likely"; else -> "possible" },
+            confidence = confidence,
+            evidence = when (rank) { 3 -> "high"; 2 -> "medium"; else -> "candidate" },
+            candidate = rank == 1,
+            method = same.map { it.kind }.distinct().joinToString("+"),
+            signatureIds = same.joinToString("+") { it.id },
+            label = best.label,
+        )
+    }
+
+    private fun matches(rule: Rule, s: Sighting): Boolean {
+        if (rule.transport != null && rule.transport != s.transport) return false
+        return when (rule.kind) {
+            "mac_prefix" -> prefixHit(rule, s.mac)
+            "wildcard_probe" -> s.wildcardProbe && prefixHit(rule, s.mac)
+            "ssid" -> s.transport == "wifi" && search(rule, s.ssid)
+            "ble_name" -> s.transport == "ble" && search(rule, s.name)
+            "company_id" -> s.mfg.any { (company, data) ->
+                company in companies.getValue(rule.id) && dataOk(rule, data)
+            }
+            "service_uuid" -> {
+                val seen = (s.serviceUuids + s.serviceData.map { it.first }).map(::shortUuid).toSet()
+                seen.count { it in rule.values } >= rule.minMatches
+            }
+            "service_data" -> s.serviceData.any { (uuid, data) ->
+                shortUuid(uuid) in rule.values && dataOk(rule, data)
+            }
+            "payload_tag" -> rule.values.any { tag -> hasTag(s, tag) }
+            "vendor_ie" -> s.vendorIes.any { ie -> rule.values.any { ie.lowercase().startsWith(it) } }
+            else -> false
+        }
+    }
+
+    private fun dataOk(rule: Rule, data: String): Boolean =
+        rule.data?.containsMatchIn(data.lowercase()) ?: true
+
+    private fun search(rule: Rule, text: String): Boolean =
+        text.isNotEmpty() && patterns.getValue(rule.id).any { it.containsMatchIn(text) }
+
+    private fun prefixHit(rule: Rule, mac: String): Boolean {
+        val address = hexMac(mac)
+        if (address.length < 6) return false
+        val first = address.substring(0, 2).toIntOrNull(16) ?: return false
+        if (first and 0x01 != 0) return false            // group address
+        return prefixes.getValue(rule.id).any { address.startsWith(it) }
+    }
+
+    private fun hasTag(s: Sighting, tag: String): Boolean {
+        if (s.name.contains(tag, ignoreCase = true)) return true
+        val bytes = tag.toByteArray(Charsets.US_ASCII)
+        val forward = bytes.joinToString("") { "%02x".format(it) }
+        val backward = bytes.reversed().joinToString("") { "%02x".format(it) }
+        val blobs = s.mfg.map { it.second } + s.serviceData.map { it.second }
+        return blobs.any { it.lowercase().let { b -> forward in b || backward in b } }
+    }
+
     companion object {
-        /** Load from a raw JSON string (test-friendly). */
+        private const val BASE_UUID = "-0000-1000-8000-00805f9b34fb"
+
+        fun rank(strength: String): Int = when (strength) {
+            "strong" -> 3
+            "likely" -> 2
+            else -> 1
+        }
+
+        private fun hexMac(value: String) = value.replace(":", "").lowercase()
+
+        fun shortUuid(uuid: String): String {
+            val v = uuid.lowercase()
+            return if (v.length == 36 && v.startsWith("0000") && v.endsWith(BASE_UUID))
+                v.substring(4, 8) else v
+        }
+
         fun fromJson(text: String): Catalog = Catalog(JSONObject(text))
 
-        /** Load from an InputStream (both asset and test-resource paths). */
         fun fromStream(input: InputStream): Catalog =
             input.bufferedReader().use { fromJson(it.readText()) }
     }
 }
 
-private fun JSONArray?.toStringList(): List<String> {
-    if (this == null) return emptyList()
-    return (0 until length()).map { optString(it) }
-}
+private fun JSONArray?.strings(): List<String> =
+    if (this == null) emptyList() else (0 until length()).map { get(it).toString() }
+
+private fun JSONArray?.objects(): List<JSONObject> =
+    if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }

@@ -1,51 +1,711 @@
 {
-  "version": "nexflock-1",
-  "hash": "nexflock-v1-passive",
-  "derived_from": {
-    "project": "flockcube",
-    "version": "2026.08.04.1",
-    "hash": "flockcube-v1-passive",
-    "note": "Data lifted verbatim from flock-cube/src/catalog.cpp; scoring policy mirrors src/detector.cpp processWifi (lines 424-470) and processBle (lines 481-570)."
+ "version": "nexflock-2",
+ "hash": "nexflock-v2-rules",
+ "sources": [
+  "flock-cube signature catalog",
+  "IEEE OUI registry and Bluetooth SIG assigned numbers",
+  "Public field reports: RF Sentinel, alpr_detector, FlipDeFlock, all-cameras-are-beacons",
+  "ASTM F3411 Remote ID (opendroneid)"
+ ],
+ "categories": [
+  {
+   "id": "camera",
+   "title": "Cameras and sensors",
+   "what": "Licence plate readers such as Flock, and gunshot listening sensors such as Raven and ShotSpotter.",
+   "not": "Many newer cameras stay silent on Wi-Fi and Bluetooth. Finding nothing does not mean there is no camera."
   },
-  "wifi_ouis": [
-    "70:c9:4e", "3c:91:80", "d8:f3:bc", "80:30:49", "b8:35:32",
-    "14:5a:fc", "74:4c:a1", "08:3a:88", "9c:2f:9d", "c0:35:32",
-    "94:08:53", "e4:aa:ea", "f4:6a:dd", "f8:a2:d6", "24:b2:b9",
-    "00:f4:8d", "d0:39:57", "e8:d0:fc", "e0:4f:43", "b8:1e:a4",
-    "70:08:94", "58:8e:81", "ec:1b:bd", "3c:71:bf", "58:00:e3",
-    "90:35:ea", "5c:93:a2", "64:6e:69", "48:27:ea", "a4:cf:12",
-    "82:6b:f2", "b4:1e:52"
-  ],
-  "wifi_ouis_note": "Most are shared contract-manufacturer blocks (e0:4f:43 USI, 94:08:53 Liteon, a4:cf:12 Espressif); only b4:1e:52 is called out as registered to Flock Safety directly. This is why a bare OUI hit is scored as a candidate (confidence 40) rather than a confirmation.",
-  "flock_ssid_regex": "^flock-[0-9a-fA-F]{6}$",
-  "flock_text": [
-    "flock", "flck", "test_flck", "fs ext battery", "fs_",
-    "penguin", "pigvision", "flockos", "flocksafety"
-  ],
-  "flock_ble_names": [
-    "fs ext battery", "penguin", "flock", "pigvision", "flockcam", "fs-"
-  ],
-  "axon_ble_names": [
-    "axon", "taser", "fleet", "body 3", "body 4", "outpost", "lightpost"
-  ],
-  "other_ble_names": [
-    "watchguard", "wolfcom", "reveal", "bodycam", "alpr", "public safety"
-  ],
-  "raven_uuids": [
-    "0000180a", "00003100", "00003200", "00003300",
-    "00003400", "00003500", "00001809", "00001819"
-  ],
-  "manufacturer_flock_hex": ["c8 09", "09 c8"],
-  "manufacturer_tn_serial_hex": ["54 4e", "54:4e"],
-  "manufacturer_note": "c8 09 / 09 c8 is the Flock manufacturer bytes (both byte orderings, +60 confidence). 54 4e / 54:4e is ASCII 'TN' — Flock TN serial marker, +80 confidence and sets tnSerial=true.",
-  "entries": [
-    {"id": "wifi.oui.flock", "family": "flock", "tier": "medium", "note": "local inherited Flock research", "active": true},
-    {"id": "wifi.ssid.flock_format", "family": "flock", "tier": "high", "note": "local Flock SSID format research", "active": true},
-    {"id": "wifi.probe.wildcard", "family": "flock", "tier": "medium", "note": "local Flock probe research", "active": true},
-    {"id": "ble.name.flock", "family": "flock", "tier": "medium", "note": "local inherited Flock research", "active": true},
-    {"id": "ble.manufacturer.flock", "family": "flock", "tier": "high", "note": "local Flock manufacturer research", "active": true},
-    {"id": "ble.uuid.raven", "family": "raven", "tier": "high", "note": "local Raven UUID research", "active": true},
-    {"id": "ble.name.axon_candidate", "family": "axon", "tier": "candidate", "note": "Axon Body 2, Axon Fleet 3, and fixed ALPR expansion; no stable public RF fingerprint", "active": true},
-    {"id": "ble.name.public_safety_candidate", "family": "public-safety", "tier": "candidate", "note": "research placeholder for future public-safety camera and ALPR captures", "active": true}
-  ]
+  {
+   "id": "police",
+   "title": "Police gear",
+   "what": "Body cameras, in-car video, patrol routers, radios, radar units and lightbars.",
+   "not": "Many of these parts are also used by security guards, buses and businesses. It is not proof a police officer is near."
+  },
+  {
+   "id": "drone",
+   "title": "Drones",
+   "what": "Drones broadcasting Remote ID, which can include where the drone and its pilot are.",
+   "not": "Remote ID does not say who is flying. Most drones are not police drones."
+  },
+  {
+   "id": "tracker",
+   "title": "Trackers",
+   "what": "AirTag, Tile, SmartTag and Google tags. You are alerted only if one seems to be moving with you.",
+   "not": "Most tags belong to people near you. These tags change their address, so some can be missed."
+  },
+  {
+   "id": "glasses",
+   "title": "Smart glasses",
+   "what": "Camera glasses such as Ray-Ban Meta and Snap Spectacles.",
+   "not": "It cannot tell whether they are recording, and some other products share the same maker codes."
+  }
+ ],
+ "rules": [
+  {
+   "id": "wifi.ssid.flock_format",
+   "category": "camera",
+   "family": "flock",
+   "kind": "ssid",
+   "values": [
+    "^flock-[0-9a-f]{6}$"
+   ],
+   "strength": "strong",
+   "label": "Flock camera",
+   "explain": "Its Wi-Fi name is in the exact pattern Flock cameras use."
+  },
+  {
+   "id": "wifi.ssid.flock_camera",
+   "category": "camera",
+   "family": "flock",
+   "kind": "ssid",
+   "values": [
+    "^flock camera$"
+   ],
+   "strength": "likely",
+   "label": "Flock camera",
+   "explain": "Its Wi-Fi name is \"Flock Camera\"."
+  },
+  {
+   "id": "wifi.ssid.flock_keyword",
+   "category": "camera",
+   "family": "flock",
+   "kind": "ssid",
+   "values": [
+    "^(flocksafety|flockos|test_flck|flck|pigvision|penguin|fs ext battery|fs_)"
+   ],
+   "strength": "possible",
+   "label": "Possible Flock gear",
+   "explain": "Its Wi-Fi name starts like a Flock test or service network."
+  },
+  {
+   "id": "mac.flock",
+   "category": "camera",
+   "family": "flock",
+   "kind": "mac_prefix",
+   "values": [
+    "b4:1e:52"
+   ],
+   "strength": "strong",
+   "label": "Flock equipment",
+   "explain": "The hardware address is registered to Flock Safety."
+  },
+  {
+   "id": "mac.flock_module",
+   "category": "camera",
+   "family": "flock",
+   "kind": "mac_prefix",
+   "values": [
+    "70:c9:4e",
+    "3c:91:80",
+    "d8:f3:bc",
+    "80:30:49",
+    "b8:35:32",
+    "14:5a:fc",
+    "74:4c:a1",
+    "08:3a:88",
+    "9c:2f:9d",
+    "c0:35:32",
+    "94:08:53",
+    "e4:aa:ea",
+    "f4:6a:dd",
+    "f8:a2:d6",
+    "24:b2:b9",
+    "00:f4:8d",
+    "d0:39:57",
+    "e8:d0:fc",
+    "e0:4f:43",
+    "b8:1e:a4",
+    "70:08:94",
+    "58:8e:81",
+    "ec:1b:bd",
+    "3c:71:bf",
+    "58:00:e3",
+    "90:35:ea",
+    "5c:93:a2",
+    "64:6e:69",
+    "48:27:ea",
+    "a4:cf:12",
+    "82:6b:f2"
+   ],
+   "strength": "possible",
+   "label": "Possible Flock radio",
+   "explain": "Uses a radio module found in Flock cameras, and also in many ordinary devices."
+  },
+  {
+   "id": "wifi.probe.wildcard",
+   "category": "camera",
+   "family": "flock",
+   "kind": "wildcard_probe",
+   "values": [
+    "70:c9:4e",
+    "3c:91:80",
+    "d8:f3:bc",
+    "80:30:49",
+    "b8:35:32",
+    "14:5a:fc",
+    "74:4c:a1",
+    "08:3a:88",
+    "9c:2f:9d",
+    "c0:35:32",
+    "94:08:53",
+    "e4:aa:ea",
+    "f4:6a:dd",
+    "f8:a2:d6",
+    "24:b2:b9",
+    "00:f4:8d",
+    "d0:39:57",
+    "e8:d0:fc",
+    "e0:4f:43",
+    "b8:1e:a4",
+    "70:08:94",
+    "58:8e:81",
+    "ec:1b:bd",
+    "3c:71:bf",
+    "58:00:e3",
+    "90:35:ea",
+    "5c:93:a2",
+    "64:6e:69",
+    "48:27:ea",
+    "a4:cf:12",
+    "82:6b:f2",
+    "b4:1e:52"
+   ],
+   "strength": "likely",
+   "label": "Flock camera",
+   "explain": "A Flock-type radio is searching for any network, as Flock cameras do."
+  },
+  {
+   "id": "ble.name.flock_battery",
+   "category": "camera",
+   "family": "flock",
+   "kind": "ble_name",
+   "values": [
+    "^fs ext battery"
+   ],
+   "strength": "strong",
+   "label": "Flock battery pack",
+   "explain": "Advertises the name of a Flock external battery."
+  },
+  {
+   "id": "ble.name.flock",
+   "category": "camera",
+   "family": "flock",
+   "kind": "ble_name",
+   "values": [
+    "^penguin-\\d+$",
+    "^fs-[0-9a-f]{4,}$",
+    "^(pigvision|flockcam|flocksafety)"
+   ],
+   "strength": "likely",
+   "label": "Flock device",
+   "explain": "Advertises a name used by Flock equipment."
+  },
+  {
+   "id": "ble.name.flock_loose",
+   "category": "camera",
+   "family": "flock",
+   "kind": "ble_name",
+   "values": [
+    "^(flock|penguin|fs-)"
+   ],
+   "strength": "possible",
+   "label": "Possible Flock device",
+   "explain": "Its name starts like a Flock name. Other products use these words too."
+  },
+  {
+   "id": "ble.company.flock",
+   "category": "camera",
+   "family": "flock",
+   "kind": "company_id",
+   "values": [
+    2504
+   ],
+   "strength": "likely",
+   "label": "Flock device",
+   "explain": "Carries the maker code seen on Flock batteries. Other devices can share it."
+  },
+  {
+   "id": "ble.company.flock_serial",
+   "category": "camera",
+   "family": "flock",
+   "kind": "company_id",
+   "values": [
+    2504
+   ],
+   "strength": "strong",
+   "label": "Flock device",
+   "explain": "Carries a Flock-style serial number.",
+   "data": "^(?:..)*?544e3[0-9]"
+  },
+  {
+   "id": "ble.uuid.flock",
+   "category": "camera",
+   "family": "flock",
+   "kind": "service_uuid",
+   "values": [
+    "e8ccbb38-9532-46a8-9fe5-1814df172e6f",
+    "20c944c1-add2-42d7-a638-967ee9a26ff6"
+   ],
+   "strength": "likely",
+   "label": "Flock device",
+   "explain": "Offers a Bluetooth service used by Flock equipment."
+  },
+  {
+   "id": "ble.uuid.raven",
+   "category": "camera",
+   "family": "raven",
+   "kind": "service_uuid",
+   "values": [
+    "3100",
+    "3200",
+    "3300",
+    "3400",
+    "3500"
+   ],
+   "strength": "likely",
+   "label": "Raven gunshot sensor",
+   "explain": "Offers a service used by Flock's Raven listening sensor."
+  },
+  {
+   "id": "ble.uuid.raven_multi",
+   "category": "camera",
+   "family": "raven",
+   "kind": "service_uuid",
+   "values": [
+    "3100",
+    "3200",
+    "3300",
+    "3400",
+    "3500"
+   ],
+   "strength": "strong",
+   "label": "Raven gunshot sensor",
+   "explain": "Offers several services used by Flock's Raven listening sensor.",
+   "min_matches": 3
+  },
+  {
+   "id": "mac.shotspotter",
+   "category": "camera",
+   "family": "shotspotter",
+   "kind": "mac_prefix",
+   "values": [
+    "d4:11:d6"
+   ],
+   "strength": "likely",
+   "label": "ShotSpotter sensor",
+   "explain": "The hardware address belongs to the maker of ShotSpotter."
+  },
+  {
+   "id": "mac.alpr_perceptics",
+   "category": "camera",
+   "family": "plate-reader",
+   "kind": "mac_prefix",
+   "values": [
+    "70:b3:d5:88:a"
+   ],
+   "strength": "likely",
+   "label": "Plate reader",
+   "explain": "The hardware address belongs to Perceptics, a plate reader maker."
+  },
+  {
+   "id": "mac.alpr_other",
+   "category": "camera",
+   "family": "plate-reader",
+   "kind": "mac_prefix",
+   "values": [
+    "00:bf:15",
+    "0c:bf:15",
+    "00:50:c2:be:7",
+    "70:b3:d5:1c:5",
+    "70:b3:d5:52:1",
+    "70:b3:d5:f5:e",
+    "00:40:de",
+    "00:30:7e"
+   ],
+   "strength": "possible",
+   "label": "Possible traffic camera",
+   "explain": "The maker builds plate readers or red-light cameras, among other things."
+  },
+  {
+   "id": "mac.camera_vendor",
+   "category": "camera",
+   "family": "security-camera",
+   "kind": "mac_prefix",
+   "values": [
+    "94:7b:be",
+    "70:1a:d5",
+    "e0:a7:00"
+   ],
+   "strength": "possible",
+   "label": "Possible street camera",
+   "explain": "The maker builds security cameras and streetlight sensors."
+  },
+  {
+   "id": "ble.tag.bwc",
+   "category": "police",
+   "family": "axon",
+   "kind": "payload_tag",
+   "values": [
+    "BWCDEVICE"
+   ],
+   "strength": "strong",
+   "label": "Axon body camera",
+   "explain": "Broadcasts the tag Axon body cameras use."
+  },
+  {
+   "id": "mac.axon",
+   "category": "police",
+   "family": "axon",
+   "kind": "mac_prefix",
+   "values": [
+    "00:25:df",
+    "d8:1f:65"
+   ],
+   "strength": "likely",
+   "label": "Axon equipment",
+   "explain": "The hardware address belongs to Axon, maker of police cameras and Tasers."
+  },
+  {
+   "id": "ble.company.axon",
+   "category": "police",
+   "family": "axon",
+   "kind": "company_id",
+   "values": [
+    845
+   ],
+   "strength": "likely",
+   "label": "Axon equipment",
+   "explain": "Carries the maker code of Taser and Axon."
+  },
+  {
+   "id": "ble.uuid.axon",
+   "category": "police",
+   "family": "axon",
+   "kind": "service_uuid",
+   "values": [
+    "fc81",
+    "fe6b",
+    "fe6c"
+   ],
+   "strength": "likely",
+   "label": "Axon equipment",
+   "explain": "Offers a Bluetooth service registered to Axon."
+  },
+  {
+   "id": "wifi.ssid.axon",
+   "category": "police",
+   "family": "axon",
+   "kind": "ssid",
+   "values": [
+    "^ab[234]-",
+    "^axon-"
+   ],
+   "strength": "likely",
+   "label": "Axon camera network",
+   "explain": "Its Wi-Fi name matches Axon camera pairing networks."
+  },
+  {
+   "id": "ble.name.axon",
+   "category": "police",
+   "family": "axon",
+   "kind": "ble_name",
+   "values": [
+    "^axon",
+    "\\btaser\\b"
+   ],
+   "strength": "possible",
+   "label": "Possible Axon device",
+   "explain": "Its name mentions Axon or Taser. Anyone can name a device anything."
+  },
+  {
+   "id": "ble.name.bodyworn",
+   "category": "police",
+   "family": "bodycam",
+   "kind": "ble_name",
+   "values": [
+    "^bodyworn remote"
+   ],
+   "strength": "likely",
+   "label": "Body camera remote",
+   "explain": "Advertises the name of a Utility BodyWorn remote."
+  },
+  {
+   "id": "mac.bodycam",
+   "category": "police",
+   "family": "bodycam",
+   "kind": "mac_prefix",
+   "values": [
+    "00:23:bd",
+    "48:46:8d",
+    "00:1d:96"
+   ],
+   "strength": "likely",
+   "label": "Body or car camera",
+   "explain": "The maker builds police body cameras and in-car video."
+  },
+  {
+   "id": "mac.bodycam_broad",
+   "category": "police",
+   "family": "bodycam",
+   "kind": "mac_prefix",
+   "values": [
+    "00:09:bc",
+    "00:16:ed",
+    "9c:83:bf"
+   ],
+   "strength": "possible",
+   "label": "Possible body camera",
+   "explain": "The maker builds body cameras, among other things."
+  },
+  {
+   "id": "ble.name.public_safety",
+   "category": "police",
+   "family": "public-safety",
+   "kind": "ble_name",
+   "values": [
+    "^(watchguard|wolfcom)",
+    "\\bbodycam\\b",
+    "\\balpr\\b",
+    "public safety"
+   ],
+   "strength": "possible",
+   "label": "Possible police gear",
+   "explain": "Its name mentions police equipment. Anyone can name a device anything."
+  },
+  {
+   "id": "mac.vehicle_router",
+   "category": "police",
+   "family": "vehicle-router",
+   "kind": "mac_prefix",
+   "values": [
+    "00:30:44",
+    "00:e0:1c",
+    "00:a0:d5",
+    "28:a3:31",
+    "50:13:9d",
+    "64:ce:6e",
+    "84:db:2f",
+    "cc:93:4a",
+    "00:14:3e",
+    "00:1f:9c",
+    "68:da:73:b"
+   ],
+   "strength": "possible",
+   "label": "Vehicle router",
+   "explain": "A router built for vehicles. Police cars use them, and so do buses and delivery fleets."
+  },
+  {
+   "id": "mac.radio",
+   "category": "police",
+   "family": "radio",
+   "kind": "mac_prefix",
+   "values": [
+    "00:04:7d",
+    "00:18:85",
+    "00:1f:92",
+    "4c:cc:34",
+    "10:74:6f",
+    "b8:e2:8c",
+    "9c:86:2b",
+    "00:1e:96",
+    "00:0a:3e",
+    "00:23:b9",
+    "00:0d:ca",
+    "00:08:b8"
+   ],
+   "strength": "possible",
+   "label": "Two-way radio",
+   "explain": "The maker builds police radios, and also radios for shops and events."
+  },
+  {
+   "id": "ble.company.radio",
+   "category": "police",
+   "family": "radio",
+   "kind": "company_id",
+   "values": [
+    1260
+   ],
+   "strength": "possible",
+   "label": "Two-way radio",
+   "explain": "Carries Motorola Solutions' maker code."
+  },
+  {
+   "id": "mac.radar",
+   "category": "police",
+   "family": "radar",
+   "kind": "mac_prefix",
+   "values": [
+    "1c:82:59:d",
+    "58:e8:76:c",
+    "6c:18:11"
+   ],
+   "strength": "possible",
+   "label": "Speed radar",
+   "explain": "The maker builds police speed radar."
+  },
+  {
+   "id": "mac.lightbar",
+   "category": "police",
+   "family": "lightbar",
+   "kind": "mac_prefix",
+   "values": [
+    "08:3c:03:0"
+   ],
+   "strength": "possible",
+   "label": "Lightbar or siren",
+   "explain": "The maker builds emergency lights and sirens."
+  },
+  {
+   "id": "ble.remoteid",
+   "category": "drone",
+   "family": "remote-id",
+   "kind": "service_data",
+   "values": [
+    "fffa"
+   ],
+   "strength": "strong",
+   "label": "Drone (Remote ID)",
+   "explain": "A drone is broadcasting its Remote ID.",
+   "data": "^0d",
+   "transport": "ble"
+  },
+  {
+   "id": "wifi.remoteid",
+   "category": "drone",
+   "family": "remote-id",
+   "kind": "vendor_ie",
+   "values": [
+    "fa0bbc0d"
+   ],
+   "strength": "strong",
+   "label": "Drone (Remote ID)",
+   "explain": "A drone is broadcasting its Remote ID."
+  },
+  {
+   "id": "mac.drone_maker",
+   "category": "drone",
+   "family": "drone-maker",
+   "kind": "mac_prefix",
+   "values": [
+    "38:1d:14",
+    "60:60:1f",
+    "34:d2:62",
+    "48:1c:b9"
+   ],
+   "strength": "possible",
+   "label": "Possible drone gear",
+   "explain": "The maker builds drones, and also handheld cameras."
+  },
+  {
+   "id": "ble.tracker.apple",
+   "category": "tracker",
+   "family": "airtag",
+   "kind": "company_id",
+   "values": [
+    76
+   ],
+   "strength": "likely",
+   "label": "AirTag or Find My tag",
+   "explain": "An Apple tag that is away from its owner.",
+   "data": "^1219"
+  },
+  {
+   "id": "ble.tracker.google",
+   "category": "tracker",
+   "family": "google-tag",
+   "kind": "service_data",
+   "values": [
+    "feaa"
+   ],
+   "strength": "likely",
+   "label": "Google Find Hub tag",
+   "explain": "A tag that is away from its owner.",
+   "data": "^41"
+  },
+  {
+   "id": "ble.tracker.samsung",
+   "category": "tracker",
+   "family": "smarttag",
+   "kind": "service_uuid",
+   "values": [
+    "fd5a"
+   ],
+   "strength": "likely",
+   "label": "Samsung SmartTag",
+   "explain": "A Samsung tag."
+  },
+  {
+   "id": "ble.tracker.tile",
+   "category": "tracker",
+   "family": "tile",
+   "kind": "service_uuid",
+   "values": [
+    "feed",
+    "feec"
+   ],
+   "strength": "likely",
+   "label": "Tile tracker",
+   "explain": "A Tile tag."
+  },
+  {
+   "id": "ble.glasses.luxottica",
+   "category": "glasses",
+   "family": "meta",
+   "kind": "company_id",
+   "values": [
+    3411
+   ],
+   "strength": "likely",
+   "label": "Ray-Ban or Oakley smart glasses",
+   "explain": "Carries the maker code of the company that builds Meta's camera glasses."
+  },
+  {
+   "id": "ble.glasses.meta_name",
+   "category": "glasses",
+   "family": "meta",
+   "kind": "payload_tag",
+   "values": [
+    "META_RB_GLASS"
+   ],
+   "strength": "likely",
+   "label": "Ray-Ban Meta glasses",
+   "explain": "Advertises the name of Ray-Ban Meta glasses."
+  },
+  {
+   "id": "ble.glasses.snap",
+   "category": "glasses",
+   "family": "snap",
+   "kind": "company_id",
+   "values": [
+    962
+   ],
+   "strength": "likely",
+   "label": "Snap Spectacles",
+   "explain": "Carries Snapchat's maker code."
+  },
+  {
+   "id": "ble.glasses.meta_any",
+   "category": "glasses",
+   "family": "meta",
+   "kind": "company_id",
+   "values": [
+    1422,
+    427
+   ],
+   "strength": "possible",
+   "label": "Meta device",
+   "explain": "A Meta product. It could be glasses or a headset."
+  },
+  {
+   "id": "ble.glasses.vuzix",
+   "category": "glasses",
+   "family": "vuzix",
+   "kind": "company_id",
+   "values": [
+    1548
+   ],
+   "strength": "possible",
+   "label": "Vuzix glasses",
+   "explain": "Carries the maker code of Vuzix smart glasses."
+  }
+ ]
 }

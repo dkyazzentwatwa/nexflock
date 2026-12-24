@@ -59,6 +59,26 @@ class NexflockFeedRecordsTest {
             bleDet(evidence = "medium", confidence = 45)))
     }
 
+    // --- categories -------------------------------------------------------
+
+    @Test
+    fun `other categories use their own alert type and timeline kind`() {
+        val recs = NexflockFeedRecords.recordsFor(
+            bleDet(family = "axon").copy(category = "police"), "phone2")
+        assertEquals("police_detected",
+            recs.first { it.optString("record") == "alert" }.optString("type"))
+        assertEquals("police_detected", recs.last().optString("kind"))
+    }
+
+    @Test
+    fun `trackers and glasses never reach the fleet index`() {
+        for (category in listOf("tracker", "glasses")) {
+            val recs = NexflockFeedRecords.recordsFor(
+                bleDet().copy(category = category), "phone2")
+            assertEquals(emptyList<JSONObject>(), recs)
+        }
+    }
+
     // --- Wi-Fi shape ------------------------------------------------------
 
     @Test

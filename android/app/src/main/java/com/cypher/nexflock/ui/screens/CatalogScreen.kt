@@ -12,11 +12,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cypher.nexflock.Catalog
-import com.cypher.nexflock.ui.components.EvidenceBadge
-import com.cypher.nexflock.ui.components.FamilyBadge
 import com.cypher.nexflock.ui.components.MonoText
 import com.cypher.nexflock.ui.components.SectionCard
 
@@ -36,17 +33,15 @@ fun CatalogScreen(catalog: Catalog) {
             MonoText(catalog.hash)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Data verbatim from flock-cube/src/catalog.cpp; scoring policy " +
-                "ported from src/detector.cpp (processWifi + processBle, with " +
-                "the Axon-always-candidate clobber preserved).",
+                "Sources: " + catalog.sources.joinToString("; ") + ".",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
-        SectionCard(title = "Signatures (${catalog.entries.size})") {
+        SectionCard(title = "Signatures (${catalog.rules.size})") {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(catalog.entries, key = { it.id }) { entry ->
-                    EntryRow(entry)
+                items(catalog.rules, key = { it.id }) { rule ->
+                    RuleRow(rule)
                 }
             }
         }
@@ -54,18 +49,14 @@ fun CatalogScreen(catalog: Catalog) {
 }
 
 @Composable
-private fun EntryRow(entry: Catalog.Entry) {
+private fun RuleRow(rule: Catalog.Rule) {
     Column {
-        androidx.compose.foundation.layout.Row(
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            FamilyBadge(entry.family, candidate = entry.tier == "candidate")
-            Spacer(Modifier.padding(horizontal = 6.dp))
-            MonoText(entry.id, color = MaterialTheme.colorScheme.onSurface)
-        }
-        Spacer(Modifier.height(4.dp))
-        EvidenceBadge(evidence = entry.tier, confidenceLabel = "")
+        Text(rule.label, style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface)
+        MonoText("${rule.strength} · ${rule.id}",
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(2.dp))
-        Text(entry.note,
+        Text(rule.explain,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
