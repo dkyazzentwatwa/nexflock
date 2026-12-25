@@ -2,12 +2,14 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-nexflock is the **passive Flock Safety / public-safety camera detector** of the `/sandbox` Nexus 5 /
-NetHunter suite (see `../CLAUDE.md` for the shared architecture). It's a port of the ESP32-S3
-[flock-cube](https://github.com/cypher/flock-cube) — same signature catalog and scoring model, but on
-the phone: independent Wi-Fi and BLE radios (no serialization), real GPS geotagging, screen, and the
-whole suite's toolchain around it. **Passive RX only, transmits nothing** — runs on every hammerhead,
-not just the injector.
+nexflock is the suite's **passive surveillance-gear detector**: cameras, police equipment, drones,
+trackers and smart glasses, found by their Wi-Fi and Bluetooth broadcasts. It began as a port of the
+ESP32-S3 [flock-cube](https://github.com/cypher/flock-cube). **Listen only, transmits nothing.**
+
+Unlike its siblings it also runs without root: **Standard** mode (default, any Android 6+) uses
+Android's own Wi-Fi scan plus BLE and never runs `su`; **Rooted** mode adds the NetHunter monitor
+backend. Keep every `su` call behind the Rooted check. Written for non-technical users, so UI text
+is plain language.
 
 ## Depends on nexhunt at runtime
 
@@ -30,65 +32,44 @@ schema change needed.
 
 ## Signature catalog — single source of truth
 
-`catalog.json` is the authoritative data (31 32-hex OUIs verbatim from flock-cube — count of 32
-verified on 2026-08-04; the initial "31" estimate was wrong by one). Both `catalog.py` (Python
-scoring for Wi-Fi in the backend) and `Catalog.kt` (Kotlin scoring for BLE in the app) load it.
-Scoring lives in code on each side because it's a handful of branches, but the data can't drift.
-`test_nexflock.py::TestKotlinGolden::test_writes_golden_for_kotlin` writes
-`android/app/src/test/resources/catalog_golden.json` at test time — the Kotlin `CatalogTest.kt`
-reads it and asserts each row, so changing either side without reconciling fails the build.
+`catalog.json` is a list of rules (`category, family, kind, values, strength, label, explain`).
+`catalog.py` (Wi-Fi in the backend) and `Catalog.kt` (BLE and Standard-mode Wi-Fi) are twin
+evaluators. `android/app/src/main/assets/catalog.json` must be an identical copy.
+`TestKotlinGolden` writes `android/app/src/test/resources/catalog_golden.json`, which
+`CatalogTest.kt` asserts row by row, so change both sides together.
+
+Strength is strong / likely / possible. **Possible never chirps** — put anything that also matches
+ordinary devices there (contract-manufacturer OUIs, loose name words, router and radio vendors).
+Standard Bluetooth services such as `180a` are never signatures.
 
 ## Backend (`nexflock.py` → installs as `/usr/local/bin/nhnexflock`)
 
-Wi-Fi-only. `--json` commands:
+Wi-Fi only, Rooted mode. `--json` commands: `preflight`, `detect`, `park`, `restore`. Events are in
+`docs/spec.md`; `wifi_hit` is new-or-stronger, `wifi_seen` refreshes a known target's signal.
+**SIGTERM → clean stop** (`_sigterm_stops` installed in `json_mode`, reset to `SIG_DFL` in
+`finally`). Two tshark passes per hop cycle (beacons, wildcard probe requests) plus a small pcap
+parser for Remote ID vendor elements.
 
-- `preflight` — delegates to `nexhunt._json_preflight()`, then adds a `check{name:catalog_load,...}`
-  event reporting the loaded catalog version + hash.
-- `detect --channels 1 6 11 --dwell-ms 400` (streaming) — `detect_started{catalog_version,hash,
-  phone_id}` → `wifi_hit{mac,ssid,family,method,signature_ids,confidence,evidence,candidate,rssi,
-  channel,seen_at}` (new-or-improved only) → `detect_tick{elapsed,channel,aps_seen,hits,pcap_bytes}`
-  → `detect_complete{hits,pcap}` → `restore_complete`. Every `wifi_hit` also appends
-  `(sighting + timeline)` records to the nexbase feed. **SIGTERM → clean stop** (`_sigterm_stops`
-  installed in `json_mode`, reset to `SIG_DFL` in `finally`).
-- `park --channel 6` — single-channel variant that reuses `detect()`.
-- `restore` — return the chip to managed.
+## Nexbase feed writer (`feed.py`, `NexflockFeedRecords.kt`)
 
-Two tshark passes per hop cycle: `wlan.fc.type_subtype==0x0008` (beacons -> `parse_aps` -> score),
-and `wlan.fc.type_subtype==0x0004` (probe requests) filtered to `wlan.ssid == ""` (wildcard) with
-matching-OUI transmitter — the flock-cube wildcard branch (confidence 60).
+Police, camera and drone hits only — trackers and glasses are personal devices and stay on the
+phone. The backend writes sighting + timeline (no GPS); the app adds the geotagged alert, throttled
+to once a minute per target unless confidence improves. Flock keeps `flock_camera_detected`, others
+are `<category>_detected`. `dedup_key = "<family>:<mac_lower>"`.
 
-Scoring policies live in `catalog.py:score_wifi` / `score_ble`, ported verbatim from
-`flock-cube/src/detector.cpp:processWifi` (L424-470) and `processBle` (L481-570), including the
-load-bearing **Axon-always-candidate** clobber (L548-554) and the `+20` multiple-methods /
-`+10` RSSI-strong bonuses.
+## Android app (`android/`, `com.cypher.nexflock`)
 
-## Nexbase feed writer (`feed.py`)
-
-Turns a `WifiScoreResult` / `BleScoreResult` into the raw NDJSON record shapes nexbase's
-`_store_records` inserts (`sighting`, `ble`, `alert`, `timeline`). Two variants:
-
-- **Backend variant** (`include_alert=False`) — sighting + timeline only. The Python backend has no
-  GPS fix at emit time so it can't produce the geotagged alert row.
-- **App variant** (`include_alert=True`) — sighting/ble + alert + timeline, with GPS. The Android
-  app writes these on `upsertDetection`.
-
-Alert severity map: `candidate=True` → `"low"`, evidence=`"high"` → `"high"`, otherwise `"medium"`.
-`dedup_key = "<family>:<mac_lower>"` so nexbase folds repeat hits into the existing alert row.
-
-## Android app (`android/`, `com.cypher.nexflock`) — Phase 4+
-
-Not yet built (Phase 1 covers backend only). Same MVVM/NDJSON pattern as the suite:
-`NexflockModels.kt` (`BackendCommand` constants + event parsing), the pure `reduceUi` reducer in
-`ui/state`, `NexflockBridge` (su/chroot NDJSON), MVVM `NexflockViewModel`. The app **owns BLE**
-(`BluetoothLeScanner` scored via a mirrored `Catalog.kt`) and **owns GPS** (platform
-`LocationManager`, no Play Services). Also owns `NexbaseFeedWriter.kt` (writes the app variant of
-the feed on every upsert) and `NexbaseIndexer` (debounced 60 s + one final `nexbase --json index`
-on `detect_complete`). No transmit gating — the whole app is the safe path.
+`NexflockViewModel` owns the session in both modes. Sensors: `BlePipeline`, `GpsPipeline`,
+`CompassPipeline`, and `WifiScanPipeline` (Standard) or `NexflockBridge` (Rooted). Pure, tested
+logic: `ui/state/UiState.kt`, `AlertLogic`, `RadarGeometry`, `TrackerWatch`, `RemoteId`,
+`WifiScan`, `FeedThrottle`, `RootCheck`. UI is four tabs (Radar, Feed, Learn, More) in the nexhunt
+look: orange is the only brand color, category shows as icon and name.
 
 ## Commands
 
 ```bash
-python3 -m unittest -v                       # backend suite (72 tests)
+python3 -m unittest -v                       # backend suite (28 tests)
+(cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew testDebugUnitTest assembleDebug lintDebug)
 
 # Deploy (from this folder):
 ./deploy.sh                                  # sole attached device
@@ -96,8 +77,8 @@ ANDROID_SERIAL=<serial> ./deploy.sh          # pick a device
 
 # Verify on-device:
 adb shell "su -c 'chroot /data/local/nhsystem/kali-armhf /usr/bin/python3 /usr/local/bin/nhnexflock --json preflight'"
-# Expect: preflight_complete{ok:true} + check{name:catalog_load,detail:nexflock-1 ...}
+# Expect: preflight_complete{ok:true} + check{name:catalog_load,detail:nexflock-2 ...}
 ```
 
 Radio behaviour is verified on the physical phone, not from unit tests. See `docs/spec.md` for the
-event contract and Phase 2 for the small nexbase-side wire-up.
+event contract.

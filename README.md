@@ -1,101 +1,81 @@
 # nexflock
 
-Passive Flock Safety / public-safety camera detector for the rooted Nexus 5
-(`hammerhead`) NetHunter fleet. Port of the ESP32-S3
-[flock-cube](https://github.com/cypher/flock-cube) — same signature catalog
-and scoring model, but running on the phone with independent Wi‑Fi and BLE
-radios, real GPS, and full integration with the `/sandbox` suite.
+See what is watching. nexflock listens for the Wi‑Fi and Bluetooth signals that
+surveillance gear broadcasts, and shows it on a radar:
 
-**Passive receive only.** Monitors 2.4 GHz Wi‑Fi (promiscuous, via Nexmon
-monitor mode + tcpdump) and BLE (app-side `BluetoothLeScanner`, passive
-scan). Never associates, never transmits — so it runs on every hammerhead,
-not just the injector. Monitor mode does interrupt this phone's Wi‑Fi while
-active; Android reconnects on its own within a couple of minutes, or
-instantly if you toggle Wi‑Fi in Quick Settings.
-
-> Passive receive only — logs publicly-broadcast identifiers of Wi‑Fi and
-> BLE devices around you. For authorized surveys; respect local law and
-> privacy. **Axon and other public-safety names are candidate signatures
-> only** — investigate, do not act on them alone.
-
-## What it detects
-
-- **Flock Safety** — 32 vendor OUIs (only `b4:1e:52` is registered to Flock
-  directly; the rest are shared contract-manufacturer blocks so a bare-OUI
-  hit is scored as a candidate, not a confirmation), the `Flock-XXXXXX`
-  provisioning SSID format, keyword tokens in beacons/probes (`flock`,
-  `flck`, `penguin`, `pigvision`, `flockos`, `fs ext battery`, …), BLE
-  advertised names and manufacturer bytes (`c8 09` / `09 c8`, TN serial
-  marker `54 4e` / `54:4e`).
-- **Raven** — eight BLE service UUIDs; 3+ UUIDs on one device scores 90.
-- **Axon** *(candidate)* — BLE names `axon`, `taser`, `fleet`, `body 3/4`,
-  `outpost`, `lightpost`. **Always `candidate: true`** even if other
-  signatures fire — see the flock-cube design note.
-- **Other public-safety** *(candidate)* — `watchguard`, `wolfcom`,
-  `reveal`, `bodycam`, `alpr`, `public safety`.
-
-## What runs where
-
-| Signal | Runs on | Reason |
+| Category | Examples | How reliable |
 |---|---|---|
-| Wi‑Fi promiscuous capture + scoring | Kali chroot backend (`nhnexflock`) | Needs root + Nexmon; reuses the shared `nexhunt` primitives |
-| Wi‑Fi wildcard probe detection | Kali chroot backend | Second tshark pass on the same snap |
-| BLE passive scan + scoring | Android app | No prior art for BlueZ in the suite; `BluetoothLeScanner` is idiomatic and runs concurrent with monitor-mode Wi‑Fi (separate radios) |
-| GPS geotagging | Android app | Platform `LocationManager`, no Play Services |
-| Nexbase feed write | Both (per hit) | Backend writes minimal sighting+timeline; app adds geotagged alert |
-| Session persistence + exports | Android app | `filesDir/sessions/session-*/…` (KML/GPX/JSONL/pcap) |
+| Cameras and sensors | Flock, plate readers, Raven and ShotSpotter gunshot sensors | Good for gear that transmits; many cameras are silent |
+| Police gear | Axon and other body/car cameras, vehicle routers, radios, radar, lightbars | Cameras fairly good; the rest are weak hints |
+| Drones | Remote ID broadcasts, with the drone's and operator's position | Strong when the drone broadcasts Remote ID |
+| Trackers | AirTag, Tile, SmartTag, Google tags | Alerts only when one moves with you |
+| Smart glasses | Meta / Ray-Ban, Snap, Vuzix | Finds the glasses, not whether they are recording |
 
-The backend can be driven headless via adb — the feed file still grows
-without the app running, and `nexbase --json index` picks it up on the next
-run.
+**It only listens.** It never connects to, transmits at, or interferes with
+anything it finds. A match is a clue, not proof: do not confront anyone over it,
+and follow your local law. It cannot hear police voice radio. "Nothing found"
+does not mean nothing is there.
+
+## Two modes
+
+| | Standard (any Android 6+) | Rooted (NetHunter) |
+|---|---|---|
+| Bluetooth, GPS radar, sounds | yes | yes |
+| Wi‑Fi | Android's network scan: access points only, about one scan per 30 s on Android 9+ | Monitor mode: beacons and probe requests, channel hopping, pcap |
+| Exports (KML, GPX, JSON, WiGLE CSV) | share sheet | also `/sdcard/nexflock/exports/`, plus pcap |
+| nexbase feed | no | yes |
+
+Standard is the default and never runs `su`. Switch under **More → Settings**.
+Rooted mode was built for the Nexus 5 (`hammerhead`) and turns the phone's
+Wi‑Fi off while scanning.
+
+## Using it
+
+- **Radar:** press Start. You are in the middle; each blip is where that signal
+  was loudest, so walk around to sharpen it. Toggle compass or north-up.
+- **Sounds:** each category has its own chirp. Possible matches never chirp.
+  Tap a target and **Home in** for beeps that speed up as you get closer.
+- **Feed / Learn / More:** the list, plain-language explanations, past runs,
+  export and settings.
+
+Scanning stops when the screen is off, so the app keeps the screen on.
+
+## Signatures
+
+`catalog.json` is the single list of rules, read by both the backend
+(`catalog.py`) and the app (`Catalog.kt`). Sources: the flock-cube catalog, the
+IEEE OUI registry, Bluetooth SIG assigned numbers, ASTM F3411 Remote ID, and
+public field reports (RF Sentinel, alpr_detector, FlipDeFlock,
+all-cameras-are-beacons).
 
 ## Build
 
 ```bash
-# Backend (from this folder):
-python3 -m unittest -v                       # 72 tests
-./deploy.sh                                  # md5-verified push to the chroot
-
-# Android app (Phase 4+ — not yet built):
-# cd android && JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
-#   ./gradlew test assembleDebug lintDebug
+python3 -m unittest -v
 ```
 
-## Verify on-device
+```bash
+cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew testDebugUnitTest assembleDebug lintDebug
+```
+
+```bash
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+For Rooted mode also push the backend into the NetHunter chroot:
+
+```bash
+./deploy.sh
+```
 
 ```bash
 adb shell "su -c 'chroot /data/local/nhsystem/kali-armhf /usr/bin/python3 /usr/local/bin/nhnexflock --json preflight'"
 ```
 
-Expect a stream ending in `preflight_complete{ok:true}` and a
-`check{name:catalog_load,status:ok,detail:nexflock-1 hash=nexflock-v1-passive}`
-line.
-
-```bash
-adb shell "su -c 'chroot /data/local/nhsystem/kali-armhf /usr/bin/python3 /usr/local/bin/nhnexflock --json detect --channels 6'"
-```
-
-Streams `detect_started` → per-hit `wifi_hit` → `detect_tick` (Ctrl-C or
-`pkill -TERM -f 'nhnexflock --json detect'` to stop) → `detect_complete` →
-`restore_complete`. Also grows
-`/sdcard/sandbox/feeds/nexflock-<phone_id>.ndjson` as each hit lands.
-
-## Nexbase integration
-
-nexflock is the first sibling that feeds nexbase in real time (Phase 2 wires
-the single-row addition to `nexbase.py:source_registry()` that makes the
-feed file part of nexbase's discovery). Until then the feed grows but is
-ignored; after Phase 2, `nexbase --json index` sees the new file, parses it
-via the existing `"feed"` branch, and rows appear in `sightings`,
-`ble_obs`, `alerts`, and `timeline`. Alerts are deduped by
-`dedup_key = "<family>:<mac_lower>"` and severity is `high` for confirmed
-strong evidence, `medium` for confirmed weaker, `low` for candidate.
-
 ## Status
 
-- `compile-ready` — backend passes 71 unit tests off-device.
-- `field-proven` — Phase 3 of the plan; not yet.
+Unit tests and the debug build pass off-device. Version 0.2.0 has **not yet been
+checked on a phone**: radio behaviour, sounds, compass and the radar need a real
+device.
 
-See `CLAUDE.md` for the Claude Code workflow, `docs/spec.md` for the full
-event contract, and `/Users/cypher/.claude/plans/lets-make-a-full-jazzy-seahorse.md`
-for the seven-phase execution plan.
+See `docs/spec.md` for the event contract and `CLAUDE.md` for the code map.

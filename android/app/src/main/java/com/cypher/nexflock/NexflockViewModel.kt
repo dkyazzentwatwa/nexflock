@@ -572,7 +572,7 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
         // viewModelScope is cancelled around onCleared(), so run these blocking
         // calls on plain worker threads — mirrors nexlens's teardown.
         val s = _core.value
-        if (s.running || s.stopping) {
+        if (rooted && (s.running || s.stopping)) {
             Thread { bridge.signalStop() }.apply { isDaemon = true }.start()
         }
         // Backstop: destroy the outer su wrapper in case signalStop can't reach

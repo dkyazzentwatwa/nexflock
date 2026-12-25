@@ -34,6 +34,7 @@ import com.cypher.nexflock.ui.screens.CatalogScreen
 import com.cypher.nexflock.ui.screens.DetailScreen
 import com.cypher.nexflock.ui.screens.DetectionsScreen
 import com.cypher.nexflock.ui.screens.ExportScreen
+import com.cypher.nexflock.ui.screens.IntroScreen
 import com.cypher.nexflock.ui.screens.LearnScreen
 import com.cypher.nexflock.ui.screens.MoreScreen
 import com.cypher.nexflock.ui.screens.RadarScreen
@@ -145,6 +146,7 @@ fun NexflockApp(vm: NexflockViewModel) {
                 onHomeIn = if (state.running) ({ vm.homeIn(det.key) }) else null,
                 onClose = vm::closeDetail)
         }
+        if (state.showIntro) IntroScreen(state.rootAvailable, onDone = vm::finishIntro)
     }
 }
 

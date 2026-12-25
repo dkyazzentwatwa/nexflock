@@ -1,5 +1,9 @@
 # nexflock — Android ⇄ backend event contract (handoff)
 
+**Since v0.2.0 the app also has a Standard mode that needs no root, a rule-based catalog, and a
+different UI. `../docs/spec.md` and `../CLAUDE.md` are current; this file covers only the Rooted-mode
+backend contract.**
+
 nexflock is the `/sandbox` suite's passive Flock Safety / public-safety camera
 detector: a Compose + Material 3 front-end (`com.cypher.nexflock`) over a
 Python NDJSON backend (`/usr/local/bin/nhnexflock`, `nexflock.py`), launched
@@ -56,7 +60,7 @@ of the feed on every `upsertDetection`; `NexbaseIndexer` triggers a debounced
 | `restore` | no | return the chip to managed |
 
 `park`'s wire format is `detect_*` events + `state.parkChannel != null` — the
-ViewModel's `startPark()` sets `parkChannel` before dispatch, and the reducer
+ViewModel sets `parkChannel` (Settings) before dispatch, and the reducer
 preserves that field across `detect_started` so the UI label reads "Parked
 on ch N" instead of the hop line. There are **no** `park_started` /
 `park_tick` / `park_complete` events; do not add reducer branches for them.
@@ -137,46 +141,17 @@ lazy end-of-session export. `NexbaseFeedWriter` appends the app variant of
 the feed (sighting/ble + alert + timeline) on every `upsertDetection`;
 `NexbaseIndexer` runs a debounced `nexbase --json index` every 60 s during
 a live session and one final flush on `detect_complete`. `NexbaseSyncPill`
-surfaces the sync state on the Live and Sessions screens.
+surfaces the sync state on the Past runs and Export screens.
 
 The alert `dedup_key` format is `"<family>:<mac_lower>"` so nexbase folds
 repeat hits of the same camera into a single alert row. Severity map:
 `candidate=True → "low"`, `evidence="high" → "high"`, else `"medium"`.
 
-## Signature catalog — single source of truth
+## Signature catalog
 
-`catalog.json` is the authoritative data (32 32-hex OUIs verbatim from
-flock-cube). Both `catalog.py` (Python scoring for Wi-Fi in the backend) and
-`Catalog.kt` (Kotlin scoring for BLE in the app) load it. Scoring lives in
-code on each side because it's a handful of branches, but the data can't
-drift — `test_nexflock.py::TestKotlinGolden::test_writes_golden_for_kotlin`
-writes `android/app/src/test/resources/catalog_golden.json` at test time; the
-Kotlin `CatalogTest` reads it and asserts each row.
+See `../docs/spec.md`.
 
 ## Build / deploy
 
-```bash
-# Backend (from nexflock/)
-python3 -m unittest -v                # 72 tests
-./deploy.sh                           # adb push to chroot, md5-verified
-
-# App (from nexflock/android/)
-JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
-  ./gradlew test assembleDebug lintDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-## Proof split — report these SEPARATELY, never imply one from another
-
-A green `unittest` run or a green Gradle build proves **pure-function logic
-only**. It proves nothing about the BCM4339 firmware.
-
-- **Build proof** — `./gradlew test assembleDebug lintDebug` green.
-- **Unit-test proof (off-device)** — `python3 -m unittest` (72 tests) green;
-  JVM tests (`UiStateTest`, `BackendModelsTest`, `NexbaseIndexerTest`,
-  `NexflockFeedRecordsTest`, `BleScoringTest`, `CatalogTest`,
-  `SessionStoreExportsTest`, `PhoneIdTest`) green.
-- **Physical-radio proof** — verified on the physical phone: preflight OK,
-  monitor mode entered on ch 1/6/11 hop, `wifi_hit` streamed on real Flock
-  test SSID, `restore_complete{connected:true}` after stop. Do not claim
-  radio behaviour from unit tests alone.
+See `../README.md`. A green `unittest` or Gradle run proves pure logic only; report build,
+unit-test and on-phone radio results separately.
