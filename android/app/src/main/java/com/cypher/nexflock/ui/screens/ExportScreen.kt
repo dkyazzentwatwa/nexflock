@@ -56,7 +56,7 @@ fun ExportScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
-            Text("${state.detections.size} targets · ${state.track.size} track points",
+            Text("${state.detections.size} targets · ${state.track.size} track ${if (state.track.size == 1) "point" else "points"}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface)
         }

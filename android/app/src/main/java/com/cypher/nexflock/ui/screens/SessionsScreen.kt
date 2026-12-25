@@ -50,7 +50,7 @@ fun SessionsScreen(
         ConfirmDialog(
             title = "Delete run?",
             message = "Deletes the saved run from ${dateFor(target.startedAt)} " +
-                "(${target.hitsTotal} hits). This can't be undone.",
+                "(${target.hitsTotal} found). This can't be undone.",
             confirmLabel = "Delete",
             onConfirm = { onDelete(target.id) },
             onDismiss = { pendingDelete = null },
@@ -116,16 +116,11 @@ private fun SessionRow(session: SavedSession, onView: () -> Unit, onDelete: () -
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(2.dp))
-            val what = if (session.parkChannel != null)
-                "Park ch${session.parkChannel}"
-            else "Hop ${session.channels.joinToString(",")}"
-            val ms = session.endedAt - session.startedAt
-            Text("$what · ${(ms / 1000)}s",
+            Text(session.howLine(),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(4.dp))
-            Text("${session.hitsTotal} hits · ${session.confirmedCount} confirmed · " +
-                    "${session.candidateCount} candidate · ${session.locatedDetections} geotagged",
+            Text(session.foundLine(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface)
             if (session.pcap != null) {

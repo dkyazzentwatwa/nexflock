@@ -263,7 +263,10 @@ fun filterMatches(det: Detection, filter: DetectionFilter): Boolean = when (filt
 fun UiState.feed(filter: DetectionFilter = this.filter): List<Detection> =
     detections
         .filter { filterMatches(it, filter) }
-        .sortedByDescending { it.lastSeenMs }
+        // Surest first, then newest find. Hearing one again must not move it,
+        // or rows shift under your finger.
+        .sortedWith(compareByDescending<Detection> { evidenceRank(it.evidence) }
+            .thenByDescending { it.firstSeenMs })
 
 /** How far away a target is: a drone's own position if it reports one,
  *  otherwise where it was heard loudest. Null without both positions. */

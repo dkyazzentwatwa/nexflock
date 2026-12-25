@@ -51,6 +51,17 @@ class SessionStoreExportsTest {
             channels = listOf(1, 6, 11), parkChannel = null,
             detections = dets, unknowns = emptyList(), track = track)
 
+    @Test
+    fun `past runs are described in plain words`() {
+        val dets = listOf(det(), det(mac = "aa:bb:cc:44:55:66", candidate = true, lat = null, lon = null))
+        val rooted = session(1L, dets)
+        assertEquals("Rooted scan · 1 min", rooted.howLine())
+        assertEquals("Standard scan · 1 min", rooted.copy(channels = emptyList()).howLine())
+        assertEquals("Wi-Fi channel 6 only · 45 s",
+            rooted.copy(parkChannel = 6, endedAt = 45_001L).howLine())
+        assertEquals("2 found · 1 likely or strong · 1 possible · 1 on the map", rooted.foundLine())
+    }
+
     // --- SessionStore round-trips -----------------------------------------
 
     @Test

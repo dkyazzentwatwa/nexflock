@@ -354,7 +354,8 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
             endedAt = System.currentTimeMillis(),
             catalogVersion = s.catalogVersion.ifEmpty { catalog.version },
             catalogHash = s.catalogHash.ifEmpty { catalog.hash },
-            channels = s.channels, parkChannel = s.parkChannel,
+            channels = if (s.mode == AppMode.ROOTED) s.channels else emptyList(),
+            parkChannel = if (s.mode == AppMode.ROOTED) s.parkChannel else null,
             pcap = pcap,
             detections = s.detections, unknowns = s.unknowns, track = s.track,
         )

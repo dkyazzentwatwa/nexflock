@@ -320,4 +320,22 @@ class UiStateTest {
         val drone = det().copy(lat = 40.0, lon = -105.0, droneLat = 40.001, droneLon = -105.0)
         assertEquals("110 m", here.distanceLabel(drone))
     }
+
+    @Test
+    fun `rows hold their place when a target is heard again`() {
+        val s = UiState()
+            .let { upsertDetection(it, det(mac = "01:00:00:00:00:01", lastSeenMs = 100L)) }
+            .let { upsertDetection(it, det(mac = "02:00:00:00:00:02", lastSeenMs = 200L)) }
+            .let { upsertDetection(it, det(mac = "01:00:00:00:00:01", lastSeenMs = 900L)) }
+        assertEquals(listOf("02:00:00:00:00:02", "01:00:00:00:00:01"), s.feed().map { it.mac })
+    }
+
+    @Test
+    fun `surer matches are listed above weaker ones`() {
+        val s = UiState()
+            .let { upsertDetection(it, det(mac = "01:00:00:00:00:01", lastSeenMs = 100L)) }
+            .let { upsertDetection(it,
+                det(mac = "02:00:00:00:00:02", lastSeenMs = 200L).copy(evidence = "candidate")) }
+        assertEquals(listOf("01:00:00:00:00:01", "02:00:00:00:00:02"), s.feed().map { it.mac })
+    }
 }

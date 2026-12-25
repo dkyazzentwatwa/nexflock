@@ -1,6 +1,9 @@
 package com.cypher.nexflock.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +18,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.cypher.nexflock.ui.components.DetectionRow
@@ -46,7 +52,15 @@ fun RadarScreen(
     onOpenDetail: (Detection) -> Unit,
 ) {
     val found = state.feed(com.cypher.nexflock.ui.state.DetectionFilter.All)
+    // Leave room under the radar for the switches and the first targets.
+    val radarSide = maxOf(200, (LocalConfiguration.current.screenHeightDp * 0.4f).toInt()).dp
+    val list = rememberLazyListState()
+    // The homing card is at the top; bring it into view.
+    LaunchedEffect(state.homingKey) {
+        if (state.homingKey != null) list.scrollToItem(0)
+    }
     LazyColumn(
+        state = list,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -94,7 +108,9 @@ fun RadarScreen(
         }
         item {
             val here = state.gps
-            Radar(
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+              Radar(
+                modifier = Modifier.widthIn(max = radarSide),
                 blips = state.blips(),
                 here = here,
                 track = state.track,
@@ -102,7 +118,8 @@ fun RadarScreen(
                 facingDeg = state.heading ?: here?.course,
                 homingKey = state.homingKey,
                 onOpen = onOpenDetail,
-            )
+              )
+            }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -30,6 +30,20 @@ data class SavedSession(
     val confirmedCount: Int get() = detections.count { !it.candidate }
     val candidateCount: Int get() = detections.count { it.candidate }
     val hitsTotal: Int get() = detections.size
+
+    /** Standard scans save no channels: Android picks them, the app doesn't. */
+    fun howLine(): String {
+        val how = when {
+            parkChannel != null -> "Wi-Fi channel $parkChannel only"
+            channels.isEmpty() -> "Standard scan"
+            else -> "Rooted scan"
+        }
+        val secs = (endedAt - startedAt) / 1000
+        return "$how · ${if (secs < 60) "$secs s" else "${secs / 60} min"}"
+    }
+
+    fun foundLine(): String = "$hitsTotal found · $confirmedCount likely or strong · " +
+        "$candidateCount possible · $locatedDetections on the map"
 }
 
 class SessionStore(private val file: File) {
