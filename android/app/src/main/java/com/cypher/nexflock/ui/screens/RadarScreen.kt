@@ -2,6 +2,7 @@ package com.cypher.nexflock.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -9,17 +10,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.cypher.nexflock.ui.components.DetectionRow
 import com.cypher.nexflock.ui.components.ErrorBanner
+import com.cypher.nexflock.ui.components.Radar
+import com.cypher.nexflock.ui.components.categoryName
 import com.cypher.nexflock.ui.components.SectionCard
 import com.cypher.nexflock.ui.components.SectionHeader
 import com.cypher.nexflock.ui.state.Detection
 import com.cypher.nexflock.ui.state.UiState
+import com.cypher.nexflock.ui.state.blips
 import com.cypher.nexflock.ui.state.distanceLabel
 import com.cypher.nexflock.ui.state.feed
 import com.cypher.nexflock.ui.theme.Danger
@@ -33,6 +39,9 @@ fun RadarScreen(
     state: UiState,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onToggleMute: () -> Unit,
+    onToggleNorthUp: () -> Unit,
+    onStopHoming: () -> Unit,
     onDismissError: () -> Unit,
     onOpenDetail: (Detection) -> Unit,
 ) {
@@ -64,6 +73,48 @@ fun RadarScreen(
                     },
                     style = MaterialTheme.typography.titleLarge,
                 )
+            }
+        }
+        state.detections.firstOrNull { it.key == state.homingKey }?.let { target ->
+            item {
+                SectionCard("Homing in") {
+                    Text(target.label.ifEmpty { categoryName(target.category) },
+                        style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (state.homingLost) "Signal lost. Go back the way you came."
+                        else "${target.lastRssi} dBm. Faster beeps mean closer.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (state.homingLost) Danger else TextMuted)
+                    TextButton(onClick = onStopHoming) { Text("Stop homing") }
+                }
+            }
+        }
+        item {
+            val here = state.gps
+            Radar(
+                blips = state.blips(),
+                here = here,
+                track = state.track,
+                headingDeg = if (state.northUp) 0f else state.heading ?: here?.course ?: 0f,
+                facingDeg = state.heading ?: here?.course,
+                homingKey = state.homingKey,
+                onOpen = onOpenDetail,
+            )
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()) {
+                FilterChip(selected = state.northUp, onClick = onToggleNorthUp,
+                    label = { Text("North up", maxLines = 1) })
+                FilterChip(selected = !state.muted, onClick = onToggleMute,
+                    label = { Text(if (state.muted) "Sound off" else "Sound on", maxLines = 1) })
+            }
+            if (state.running && state.gps == null) {
+                Text("Waiting for GPS. Targets are listed below until it locks.",
+                    style = MaterialTheme.typography.bodySmall, color = TextMuted)
+            } else if (found.isNotEmpty()) {
+                Text("Blips mark where each signal was loudest. Walk around to sharpen them.",
+                    style = MaterialTheme.typography.bodySmall, color = TextMuted)
             }
         }
         if (state.running) {

@@ -22,9 +22,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cypher.nexflock.NexflockViewModel
 import com.cypher.nexflock.ui.components.Wordmark
@@ -49,6 +51,13 @@ fun NexflockApp(vm: NexflockViewModel) {
     val page = state.morePage.takeIf { state.destination == Destination.MORE }
 
     BackHandler(enabled = page != null) { vm.openMorePage(null) }
+
+    // Sensors stop reporting with the screen off, so hold it on while scanning.
+    val view = LocalView.current
+    DisposableEffect(state.running) {
+        view.keepScreenOn = state.running
+        onDispose { view.keepScreenOn = false }
+    }
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
@@ -86,6 +95,9 @@ fun NexflockApp(vm: NexflockViewModel) {
                         state = state,
                         onStart = { vm.startDetect() },
                         onStop = vm::stopDetect,
+                        onToggleMute = vm::toggleMute,
+                        onToggleNorthUp = vm::toggleNorthUp,
+                        onStopHoming = vm::stopHoming,
                         onDismissError = vm::dismissError,
                         onOpenDetail = vm::openDetail,
                     )
@@ -128,7 +140,9 @@ fun NexflockApp(vm: NexflockViewModel) {
         state.selectedDetection?.let { selected ->
             // Follow the live record so signal and distance keep updating.
             val det = state.detections.firstOrNull { it.key == selected.key } ?: selected
-            DetailScreen(det, vm.catalog, state.distanceLabel(det), onClose = vm::closeDetail)
+            DetailScreen(det, vm.catalog, state.distanceLabel(det),
+                onHomeIn = if (state.running) ({ vm.homeIn(det.key) }) else null,
+                onClose = vm::closeDetail)
         }
     }
 }

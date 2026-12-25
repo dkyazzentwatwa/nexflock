@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,7 +37,11 @@ import com.cypher.nexflock.ui.theme.TextMuted
 
 /** One target: what it is in plain words first, the radio evidence below. */
 @Composable
-fun DetailScreen(det: Detection, catalog: Catalog, distance: String?, onClose: () -> Unit) {
+fun DetailScreen(
+    det: Detection, catalog: Catalog, distance: String?,
+    onHomeIn: (() -> Unit)?,             // null when not scanning
+    onClose: () -> Unit,
+) {
     BackHandler(onBack = onClose)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -86,6 +91,9 @@ fun DetailScreen(det: Detection, catalog: Catalog, distance: String?, onClose: (
                 Field("Matched rules", det.signatureIds)
                 if (det.manufacturer.isNotEmpty()) Field("Manufacturer bytes", det.manufacturer)
                 if (det.serviceUuids.isNotEmpty()) Field("Service UUIDs", det.serviceUuids)
+            }
+            onHomeIn?.let {
+                Button(onClick = it, modifier = Modifier.fillMaxWidth()) { Text("Home in") }
             }
             OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
         }

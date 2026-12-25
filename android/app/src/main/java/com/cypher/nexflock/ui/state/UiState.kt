@@ -18,7 +18,10 @@ enum class DetectionFilter { All, Police, Cameras, Drones, Trackers, Glasses }
 
 data class DeviceCheck(val name: String, val ok: Boolean, val detail: String = "")
 
-data class GpsFix(val lat: Double, val lon: Double, val accuracy: Float, val time: Long)
+data class GpsFix(
+    val lat: Double, val lon: Double, val accuracy: Float, val time: Long,
+    val course: Float? = null,   // direction of travel, when moving
+)
 
 /**
  * One unified scored detection (Wi-Fi or BLE). Mirrors flock-cube's Detection
@@ -272,6 +275,29 @@ fun UiState.distanceLabel(det: Detection): String? {
         meters < 10 -> "right here"
         meters < 1000 -> "${Math.round(meters / 10) * 10} m"
         else -> String.format(java.util.Locale.US, "%.1f km", meters / 1000)
+    }
+}
+
+/** One mark on the radar, relative to where you are now. */
+data class Blip(
+    val det: Detection, val meters: Double, val bearing: Double,
+    val isOperator: Boolean = false,        // a drone's reported pilot position
+)
+
+fun UiState.blips(): List<Blip> {
+    val here = gps ?: return emptyList()
+    fun blip(det: Detection, lat: Double?, lon: Double?, operator: Boolean): Blip? {
+        if (lat == null || lon == null) return null
+        return Blip(det,
+            RadarGeometry.distanceMeters(here.lat, here.lon, lat, lon),
+            RadarGeometry.bearingDegrees(here.lat, here.lon, lat, lon),
+            operator)
+    }
+    return detections.flatMap { det ->
+        listOfNotNull(
+            blip(det, det.droneLat ?: det.lat, det.droneLon ?: det.lon, false),
+            blip(det, det.operatorLat, det.operatorLon, true),
+        )
     }
 }
 

@@ -27,13 +27,20 @@ class GpsPipeline(
     private val manager: LocationManager? =
         context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
 
+    private var lastGpsMs: Long? = null
+
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
+            val now = System.currentTimeMillis()
+            val fromGps = location.provider == LocationManager.GPS_PROVIDER
+            if (!AlertLogic.acceptFix(fromGps, lastGpsMs, now)) return
+            if (fromGps) lastGpsMs = now
             onLocation(GpsFix(
                 lat = location.latitude,
                 lon = location.longitude,
                 accuracy = if (location.hasAccuracy()) location.accuracy else -1f,
                 time = location.time,
+                course = if (location.hasBearing() && location.speed > 1f) location.bearing else null,
             ))
         }
         // API 23 requires the deprecated stubs.
@@ -62,11 +69,11 @@ class GpsPipeline(
                 }
             }
             // Warm-start the state with the last-known fix if any provider has one.
-            lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let {
-                listener.onLocationChanged(it)
-            } ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)?.let {
-                listener.onLocationChanged(it)
-            }
+            // An old position would put blips in the wrong place.
+            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                .firstNotNullOfOrNull { lm.getLastKnownLocation(it) }
+                ?.takeIf { System.currentTimeMillis() - it.time < 2 * 60_000L }
+                ?.let { onLocation(GpsFix(it.latitude, it.longitude, it.accuracy, it.time)) }
             running = true
             true
         } catch (e: SecurityException) {

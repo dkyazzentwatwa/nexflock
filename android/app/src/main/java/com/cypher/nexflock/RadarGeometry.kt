@@ -28,4 +28,22 @@ object RadarGeometry {
         val x = cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl)
         return (Math.toDegrees(atan2(y, x)) + 360.0) % 360.0
     }
+
+    private val RANGES = listOf(25, 50, 100, 200, 400, 800, 1600)
+
+    /** Smallest ring size that shows the farthest target. */
+    fun autoRange(distances: List<Double>): Int {
+        val farthest = distances.maxOrNull() ?: return 100
+        return RANGES.firstOrNull { farthest <= it } ?: RANGES.last()
+    }
+
+    /** Offset from the radar centre in pixels, y growing downwards. [headingDeg]
+     *  is what is at the top of the screen (0 = north-up). */
+    fun place(
+        bearingDeg: Double, meters: Double, headingDeg: Float, rangeMeters: Int, radiusPx: Float,
+    ): Pair<Float, Float> {
+        val angle = Math.toRadians(bearingDeg - headingDeg)
+        val r = (meters / rangeMeters).coerceAtMost(1.0) * radiusPx
+        return (r * sin(angle)).toFloat() to (-r * cos(angle)).toFloat()
+    }
 }

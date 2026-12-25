@@ -15,11 +15,14 @@ import com.cypher.nexflock.ui.state.reduceUi
 import com.cypher.nexflock.ui.state.upsertDetection
 import com.cypher.nexflock.ui.state.upsertUnknown
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -48,13 +51,26 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
     }
     private val gpsPipeline = GpsPipeline(app, ::onLocation)
     private val blePipeline = BlePipeline(app, ::onBleScanResult)
+    private val compass = CompassPipeline(app, { _core.value.gps }) { degrees ->
+        _core.update { it.copy(heading = degrees) }
+    }
+    private val alerter = Alerter(app)
+    private val trackers = TrackerWatch()
+    private val alerted: MutableSet<String> =
+        java.util.Collections.synchronizedSet(HashSet<String>())
+    private val prefs = app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+    private var homing: Job? = null
 
     // Start with an empty session list; load() is disk I/O (matches the
     // export pattern that already uses Dispatchers.IO). Sessions land in the
     // UI as soon as the load coroutine below completes — usually within a
     // frame on a warm store.
     private val _core = MutableStateFlow(
-        UiState(catalogVersion = catalog.version, catalogHash = catalog.hash))
+        UiState(
+            catalogVersion = catalog.version, catalogHash = catalog.hash,
+            muted = prefs.getBoolean("muted", false),
+            northUp = prefs.getBoolean("northUp", false),
+        ))
     val uiState: StateFlow<UiState> =
         combine(_core, indexer.state) { s, sync -> s.copy(nexbase = sync) }
             .stateIn(viewModelScope, SharingStarted.Eagerly, _core.value)
@@ -83,7 +99,10 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
             busy = true, lastError = null, viewingSession = null,
             detections = emptyList(), unknowns = emptyList(),
             track = emptyList(), hits = 0, apsSeen = 0,
+            following = emptySet(),
         ) }
+        alerted.clear()
+        trackers.clear()
         startSensors()
         val args = if (park != null) {
             listOf("park", "--channel", park.toString(), "--dwell-ms", dwellMs.toString())
@@ -95,6 +114,7 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stopDetect() {
+        stopHoming()
         _core.update { it.copy(stopping = true) }
         viewModelScope.launch(Dispatchers.IO) { bridge.signalStop() }
         // BLE + GPS keep running until restore_complete so we don't lose
@@ -113,6 +133,63 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
     }
     /** null = hop 1/6/11, otherwise stay on one channel (Rooted mode). */
     fun setParkChannel(channel: Int?) = _core.update { it.copy(parkChannel = channel) }
+    // --- sound and homing --------------------------------------------------
+
+    fun toggleMute() {
+        val muted = !_core.value.muted
+        prefs.edit().putBoolean("muted", muted).apply()
+        _core.update { it.copy(muted = muted) }
+    }
+
+    fun toggleNorthUp() {
+        val northUp = !_core.value.northUp
+        prefs.edit().putBoolean("northUp", northUp).apply()
+        _core.update { it.copy(northUp = northUp) }
+    }
+
+    /** Beep faster as the chosen target gets louder. */
+    fun homeIn(key: String) {
+        stopHoming()
+        _core.update { it.copy(
+            homingKey = key, homingLost = false, selectedDetection = null,
+            destination = com.cypher.nexflock.ui.state.Destination.RADAR, morePage = null) }
+        homing = viewModelScope.launch {
+            while (true) {
+                val state = _core.value
+                val target = state.detections.firstOrNull { it.key == key } ?: break
+                if (AlertLogic.isLost(target, System.currentTimeMillis(), state.mode)) {
+                    if (!state.homingLost) {
+                        _core.update { it.copy(homingLost = true) }
+                        alerter.lost(state.muted)
+                    }
+                    delay(500)
+                } else {
+                    if (state.homingLost) _core.update { it.copy(homingLost = false) }
+                    alerter.tick(state.muted)
+                    delay(AlertLogic.beepIntervalMs(target.lastRssi))
+                }
+            }
+        }
+    }
+
+    fun stopHoming() {
+        homing?.cancel()
+        homing = null
+        _core.update { it.copy(homingKey = null, homingLost = false) }
+    }
+
+    /** Fold a sighting in, then decide whether it deserves a chirp. */
+    private fun addDetection(det: Detection) {
+        _core.update { upsertDetection(it, det) }
+        val merged = _core.value.detections.firstOrNull { it.key == det.key } ?: return
+        val following = merged.category == "tracker" &&
+            trackers.observe(merged.mac.lowercase(), det.lastSeenMs, _core.value.gps)
+        if (following) _core.update { it.copy(following = it.following + merged.key) }
+        if (AlertLogic.shouldChirp(merged, alerted, following) && alerted.add(merged.key)) {
+            alerter.chirp(merged.category, _core.value.muted)
+        }
+    }
+
     fun dismissError() = _core.update { it.copy(lastError = null) }
     fun openDetail(det: com.cypher.nexflock.ui.state.Detection) {
         _core.update { it.copy(selectedDetection = det) }
@@ -225,9 +302,12 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
     private fun startSensors() {
         gpsPipeline.start()
         blePipeline.start()
+        compass.start()
     }
 
     private fun stopSensors() {
+        stopHoming()
+        compass.stop()
         blePipeline.stop()
         gpsPipeline.stop()
     }
@@ -302,7 +382,7 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
             lastSeenMs = now,
             lat = fix?.lat, lon = fix?.lon, accuracy = fix?.accuracy,
         )
-        _core.update { upsertDetection(it, det) }
+        addDetection(det)
         viewModelScope.launch(Dispatchers.IO) { feedWriter.appendDetection(det) }
     }
 
@@ -318,12 +398,12 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
         val remote = RemoteId.fromWifiVendorIe(p.optString("vendor_ie"))
         val fix = _core.value.gps
         val rssi = p.optInt("rssi", known.lastRssi)
-        _core.update { upsertDetection(it, known.copy(
+        addDetection(known.copy(
             rssi = rssi, lastRssi = rssi, lastSeenMs = System.currentTimeMillis(),
             lat = fix?.lat, lon = fix?.lon, accuracy = fix?.accuracy,
             droneLat = remote?.lat, droneLon = remote?.lon,
             operatorLat = remote?.operatorLat, operatorLon = remote?.operatorLon,
-        )) }
+        ))
     }
 
     // --- GPS callback -----------------------------------------------------
@@ -361,13 +441,26 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
         )
         when (classified) {
             is BleScoring.Classified.Hit -> {
-                _core.update { upsertDetection(it, classified.detection) }
+                addDetection(classified.detection)
                 viewModelScope.launch(Dispatchers.IO) {
                     feedWriter.appendDetection(classified.detection)
                 }
             }
             is BleScoring.Classified.Miss -> {
-                _core.update { upsertUnknown(it, classified.unknown) }
+                // A found device's other adverts may match nothing on their
+                // own; they still tell us how close it is.
+                val known = _core.value.detections.firstOrNull {
+                    it.protocol == "bluetooth_le" && it.mac.equals(address, ignoreCase = true)
+                }
+                if (known == null) {
+                    _core.update { upsertUnknown(it, classified.unknown) }
+                } else {
+                    val fix = _core.value.gps
+                    addDetection(known.copy(
+                        rssi = result.rssi, lastRssi = result.rssi,
+                        lastSeenMs = System.currentTimeMillis(),
+                        lat = fix?.lat, lon = fix?.lon, accuracy = fix?.accuracy))
+                }
             }
         }
     }
@@ -388,10 +481,7 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
         // the chrooted child (e.g. the su process itself is wedged).
         Thread { bridge.stop() }.apply { isDaemon = true }.start()
         stopSensors()
+        alerter.release()
         indexer.shutdown()
     }
-}
-
-private inline fun <T> MutableStateFlow<T>.update(block: (T) -> T) {
-    value = block(value)
 }
