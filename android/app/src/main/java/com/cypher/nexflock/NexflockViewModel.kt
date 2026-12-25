@@ -2,10 +2,13 @@ package com.cypher.nexflock
 
 import android.app.Application
 import android.bluetooth.le.ScanResult
+import android.net.wifi.ScanResult as WifiResult
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.cypher.nexflock.ui.state.AppMode
 import com.cypher.nexflock.ui.state.Detection
 import com.cypher.nexflock.ui.state.GpsFix
+import com.cypher.nexflock.ui.state.ExportResult
 import com.cypher.nexflock.ui.state.MAX_TRACK
 import com.cypher.nexflock.ui.state.NexbaseSyncState
 import com.cypher.nexflock.ui.state.UiState
@@ -25,23 +28,21 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Wires the Wi-Fi backend bridge (NDJSON), the app-side BLE scanner, the
- * platform GPS listener, the per-hit nexbase feed writer, and the debounced
- * nexbase indexer around a single StateFlow<UiState>.
- *
- * Wi-Fi and BLE run concurrently — the Nexus 5 has independent radios so
- * there's no serialization needed (unlike the ESP32-S3 flock-cube which
- * has to pause Wi-Fi 2.2 s out of every 9 s for BLE).
+ * Owns a scan session: Bluetooth, GPS, compass, and Wi-Fi from one of two
+ * places. STANDARD uses Android's network scan and never touches `su`;
+ * ROOTED runs the NetHunter monitor-mode backend and feeds nexbase.
  */
 class NexflockViewModel(app: Application) : AndroidViewModel(app) {
     private val bridge = NexflockBridge()
-    // Resolve the per-device phone_id the same way the backend does — otherwise
-    // app writes (BLE + geotagged alerts) land in a different feed file than
-    // backend writes (Wi-Fi hits), splitting one device across two nexbase
-    // identities. See PhoneId.kt for the resolution order.
-    private val feedWriter = NexbaseFeedWriter(PhoneId.resolve(app))
+    // Resolved the same way as the backend so both write one feed file. It
+    // runs `su`, so only Rooted mode may touch it, and only off the main thread.
+    private val feedWriter by lazy { NexbaseFeedWriter(PhoneId.resolve(app)) }
+    private val feedThrottle = FeedThrottle()
     private val indexer = NexbaseIndexer(scope = viewModelScope)
     private val store = SessionStore(app)
 
@@ -51,6 +52,7 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
     }
     private val gpsPipeline = GpsPipeline(app, ::onLocation)
     private val blePipeline = BlePipeline(app, ::onBleScanResult)
+    private val wifiPipeline = WifiScanPipeline(app, ::onWifiResult)
     private val compass = CompassPipeline(app, { _core.value.gps }) { degrees ->
         _core.update { it.copy(heading = degrees) }
     }
@@ -70,6 +72,10 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
             catalogVersion = catalog.version, catalogHash = catalog.hash,
             muted = prefs.getBoolean("muted", false),
             northUp = prefs.getBoolean("northUp", false),
+            mode = if (prefs.getString("mode", null) == AppMode.ROOTED.name)
+                AppMode.ROOTED else AppMode.STANDARD,
+            rootAvailable = RootCheck.hasSu(),
+            showIntro = !prefs.getBoolean("introSeen", false),
         ))
     val uiState: StateFlow<UiState> =
         combine(_core, indexer.state) { s, sync -> s.copy(nexbase = sync) }
@@ -82,44 +88,94 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private var stream: Thread? = null
     private var sessionStartMs: Long = 0L
+    private val sessionOpen = AtomicBoolean(false)     // running and not yet saved
+    private var ticker: Job? = null
 
-    // --- lifecycle actions ------------------------------------------------
+    private val rooted get() = _core.value.mode == AppMode.ROOTED
+
+    // --- settings ----------------------------------------------------------
+
+    fun setMode(mode: AppMode) {
+        if (_core.value.running || _core.value.stopping) return
+        prefs.edit().putString("mode", mode.name).apply()
+        _core.update { it.copy(mode = mode, checks = emptyList(), preflightOk = null) }
+    }
+
+    fun finishIntro(mode: AppMode) {
+        setMode(mode)
+        prefs.edit().putBoolean("introSeen", true).apply()
+        _core.update { it.copy(showIntro = false) }
+    }
+
+    // --- lifecycle actions -------------------------------------------------
 
     fun runPreflight() {
         _core.update { it.copy(busy = true, lastError = null) }
-        bridge.runJson(BackendCommand.json("preflight"), listener())
+        bridge.runJson(BackendCommand.json("preflight"), object : NexflockBridge.Listener {
+            override fun onEvent(event: BackendEvent) = _core.update { reduceUi(it, event) }
+            override fun onFinished(exitCode: Int) = _core.update { it.copy(busy = false) }
+        })
     }
 
     fun startDetect(dwellMs: Int = 400) {
+        val before = _core.value
+        if (before.running || before.stopping) return
         sessionStartMs = System.currentTimeMillis()
-        val park = _core.value.parkChannel
-        _core.update { it.copy(
-            busy = true, lastError = null, viewingSession = null,
-            detections = emptyList(), unknowns = emptyList(),
-            track = emptyList(), hits = 0, apsSeen = 0,
-            following = emptySet(),
-        ) }
+        sessionOpen.set(true)
         alerted.clear()
         trackers.clear()
-        startSensors()
-        val args = if (park != null) {
-            listOf("park", "--channel", park.toString(), "--dwell-ms", dwellMs.toString())
-        } else {
-            listOf("detect", "--channels", "1", "6", "11", "--dwell-ms", dwellMs.toString())
+        feedThrottle.clear()
+        _core.update { it.copy(
+            running = true, elapsed = 0, pcap = null, lastError = null, wifiNote = null,
+            statusLine = "Listening…", viewingSession = null,
+            detections = emptyList(), unknowns = emptyList(),
+            track = emptyList(), hits = 0, apsSeen = 0, following = emptySet(),
+        ) }
+
+        val problems = buildList {
+            if (!gpsPipeline.start()) add("Allow location so the radar can place targets.")
+            if (!blePipeline.start()) add("Turn on Bluetooth and allow Nearby devices.")
         }
-        stream = bridge.runJson(
-            BackendCommand.json(args.first(), *args.drop(1).toTypedArray()), listener())
+        if (problems.isNotEmpty()) {
+            _core.update { it.copy(lastError = problems.joinToString(" ")) }
+        }
+        compass.start()
+        ticker?.cancel()
+        ticker = viewModelScope.launch {
+            while (true) {
+                delay(1000)
+                val elapsed = ((System.currentTimeMillis() - sessionStartMs) / 1000).toInt()
+                _core.update { it.copy(elapsed = elapsed) }
+            }
+        }
+
+        if (before.mode == AppMode.ROOTED) {
+            val park = before.parkChannel
+            val args = if (park != null) {
+                arrayOf("park", "--channel", park.toString(), "--dwell-ms", dwellMs.toString())
+            } else {
+                arrayOf("detect", "--channels", "1", "6", "11", "--dwell-ms", dwellMs.toString())
+            }
+            bridge.runJson(BackendCommand.json(*args), listener(sessionStartMs))
+        } else {
+            val note = wifiPipeline.start()
+            _core.update { it.copy(wifiNote = note) }
+        }
     }
 
     fun stopDetect() {
         stopHoming()
-        _core.update { it.copy(stopping = true) }
-        viewModelScope.launch(Dispatchers.IO) { bridge.signalStop() }
-        // BLE + GPS keep running until restore_complete so we don't lose
-        // the tail of a batch mid-scan; stopSensors() fires from the
-        // listener when restore_complete arrives.
+        if (rooted) {
+            // Sensors stay on until Wi-Fi is restored; see restore_complete.
+            _core.update { it.copy(stopping = true) }
+            viewModelScope.launch(Dispatchers.IO) { bridge.signalStop() }
+        } else {
+            saveSession(pcap = null)
+            stopSensors()
+            _core.update { it.copy(
+                running = false, statusLine = "Stopped · ${it.detections.size} found") }
+        }
     }
 
     fun setFilter(f: com.cypher.nexflock.ui.state.DetectionFilter) {
@@ -196,6 +252,11 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun closeDetail() = _core.update { it.copy(selectedDetection = null) }
     fun viewSession(session: SavedSession) {
+        if (_core.value.running || _core.value.stopping) {
+            _core.update { it.copy(lastError = "Stop scanning to open a past run.",
+                destination = com.cypher.nexflock.ui.state.Destination.RADAR, morePage = null) }
+            return
+        }
         // Show a past session's detections in the Feed/Map screens by
         // dropping them into state.detections + track under a viewingSession
         // flag. Overrides the live-session data until the user closes it.
@@ -225,9 +286,8 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun dismissExport() = _core.update { it.copy(lastExport = null) }
 
-    // Exports — write to /sdcard/nexflock/exports/ via su (Nexus 5's
-    // WRITE_EXTERNAL_STORAGE doesn't grant sdcard_rw gid, so app-side
-    // FileWriter fails EACCES on this ROM).
+    // Exports always land in app storage so they can be shared; Rooted mode
+    // also copies them to /sdcard/nexflock/exports/ for adb and nexbase.
     fun exportKml() = exportText("kml") {
         com.cypher.nexflock.ui.state.kml(
             _core.value.detections, _core.value.track) }
@@ -243,7 +303,7 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
         val src = _core.value.pcap ?: _core.value.viewingSession?.pcap
             ?: _core.value.savedSessions.firstOrNull()?.pcap
         if (src == null) {
-            _core.update { it.copy(lastExport = com.cypher.nexflock.ui.state.ExportResult(
+            _core.update { it.copy(lastExport = ExportResult(
                 ok = false, path = "", bytes = 0,
                 message = "no pcap in the current session yet")) }
             return
@@ -256,41 +316,53 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun resyncToNexbase() {
-        // "Re-sync to nexbase" — kicks a fresh index run without waiting on
-        // the debounce. Useful after a headless adb session or when the
-        // debounce hasn't fired yet.
-        indexer.flushNow()
+        // Kicks a fresh index run without waiting on the debounce.
+        if (rooted) indexer.flushNow()
     }
 
     private fun exportText(ext: String, build: () -> String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val ts = System.currentTimeMillis()
-            val result = ExportWriter.writeText("nexflock-$ts", ext, build())
+            val name = "nexflock-${System.currentTimeMillis()}"
+            val result = try {
+                val content = build()
+                val dir = File(getApplication<Application>().filesDir, "exports")
+                    .apply { mkdirs() }
+                val file = File(dir, "$name.$ext").apply { writeText(content) }
+                if (rooted) {
+                    ExportWriter.writeText(name, ext, content).copy(sharePath = file.path)
+                } else {
+                    ExportResult(ok = true, path = file.name, bytes = file.length(),
+                        sharePath = file.path)
+                }
+            } catch (e: IOException) {
+                ExportResult(ok = false, path = "", bytes = 0, message = e.message ?: "write failed")
+            }
             _core.update { it.copy(lastExport = result) }
         }
     }
 
-    private fun saveCurrentSession(completeEvent: JSONObject) {
+    /** Saves the session once, whichever way it ends. */
+    private fun saveSession(pcap: String?) {
+        if (!sessionOpen.compareAndSet(true, false)) return
         val s = _core.value
         if (s.detections.isEmpty() && s.unknowns.isEmpty() && s.track.isEmpty()) {
             return   // don't clutter history with empty sessions
         }
         val saved = SavedSession(
-            id = if (sessionStartMs > 0) sessionStartMs else System.currentTimeMillis(),
-            startedAt = if (sessionStartMs > 0) sessionStartMs else System.currentTimeMillis(),
+            id = sessionStartMs,
+            startedAt = sessionStartMs,
             endedAt = System.currentTimeMillis(),
             catalogVersion = s.catalogVersion.ifEmpty { catalog.version },
             catalogHash = s.catalogHash.ifEmpty { catalog.hash },
             channels = s.channels, parkChannel = s.parkChannel,
-            pcap = completeEvent.optStringOrNull("pcap"),
+            pcap = pcap,
             detections = s.detections, unknowns = s.unknowns, track = s.track,
         )
-        // store.add does load+save (file I/O); dispatch off the bridge reader
-        // thread to keep the event loop responsive.
-        viewModelScope.launch(Dispatchers.IO) {
+        // A plain thread, so the write survives onCleared().
+        Thread {
             val updated = store.add(saved)
             _core.update { it.copy(savedSessions = updated) }
-        }
+        }.start()
     }
 
     private fun JSONObject.optStringOrNull(key: String): String? {
@@ -299,14 +371,11 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
         return v.ifEmpty { null }
     }
 
-    private fun startSensors() {
-        gpsPipeline.start()
-        blePipeline.start()
-        compass.start()
-    }
-
     private fun stopSensors() {
         stopHoming()
+        ticker?.cancel()
+        ticker = null
+        wifiPipeline.stop()
         compass.stop()
         blePipeline.stop()
         gpsPipeline.stop()
@@ -314,11 +383,13 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- backend NDJSON listener -----------------------------------------
 
-    private fun listener() = object : NexflockBridge.Listener {
+    /** [session] guards against a finished backend thread ending a newer scan. */
+    private fun listener(session: Long) = object : NexflockBridge.Listener {
         override fun onEvent(event: BackendEvent) {
+            if (session != sessionStartMs) return
             // Backend NEVER emits park_* events — `park` delegates to detect(),
             // which always emits detect_*. Park mode is signalled purely by
-            // state.parkChannel being non-null (set by startPark).
+            // state.parkChannel being non-null.
             when (event.name) {
                 "wifi_hit" -> onWifiHit(event.payload)
                 "wifi_seen" -> onWifiSeen(event.payload)
@@ -327,30 +398,35 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
                     indexer.tickLive()
                 }
                 "detect_complete" -> {
-                    _core.update { reduceUi(it, event) }
+                    // Still busy until Wi-Fi is back, so Start stays disabled.
+                    _core.update { reduceUi(it, event).copy(stopping = true) }
                     indexer.flushNow()   // one final sync of this session's hits
-                    saveCurrentSession(event.payload)
+                    saveSession(event.payload.optStringOrNull("pcap"))
                 }
                 "restore_complete" -> {
                     _core.update { reduceUi(it, event) }
-                    stopSensors()
-                    // Force-close the outer su process — Magisk sometimes
-                    // keeps the stdout pipe open after the chrooted child
-                    // exits, wedging the bridge's reader thread so
-                    // onFinished never fires. Destroying the su wrapper
-                    // triggers useLines to return; the reducer has already
-                    // reset running/stopping/busy so the UI is correct
-                    // regardless.
-                    viewModelScope.launch(Dispatchers.IO) { bridge.stop() }
+                    viewModelScope.launch {
+                        stopSensors()
+                        // Magisk can keep the su pipe open after the chrooted
+                        // child exits; destroying the wrapper unwedges the reader.
+                        launch(Dispatchers.IO) { bridge.stop() }
+                    }
                 }
                 else -> _core.update { reduceUi(it, event) }
             }
         }
         override fun onFinished(exitCode: Int) {
-            _core.update { it.copy(busy = false, stopping = false, running = false) }
-            // If the reducer's restore_complete branch never fired (odd
-            // backend exit), still make sure sensors stop.
-            stopSensors()
+            viewModelScope.launch {
+                if (session != sessionStartMs) return@launch
+                val unexpected = sessionOpen.get() && !_core.value.stopping
+                saveSession(pcap = null)
+                stopSensors()
+                _core.update { it.copy(
+                    busy = false, stopping = false, running = false,
+                    lastError = if (unexpected) it.lastError
+                        ?: "The root scan stopped. Check root access, or switch to Standard in Settings."
+                    else it.lastError) }
+            }
         }
     }
 
@@ -383,7 +459,7 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
             lat = fix?.lat, lon = fix?.lon, accuracy = fix?.accuracy,
         )
         addDetection(det)
-        viewModelScope.launch(Dispatchers.IO) { feedWriter.appendDetection(det) }
+        feed(det)
     }
 
     /** A device already found was heard again: refresh its signal and, for
@@ -404,6 +480,34 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
             droneLat = remote?.lat, droneLon = remote?.lon,
             operatorLat = remote?.operatorLat, operatorLon = remote?.operatorLon,
         ))
+    }
+
+    // --- Android Wi-Fi scan (Standard mode) ---------------------------------
+
+    @Suppress("DEPRECATION")
+    private fun onWifiResult(result: WifiResult, vendorIes: List<String>) {
+        val det = WifiScan.detect(catalog, result.BSSID, result.SSID, result.level,
+            result.frequency, vendorIes, System.currentTimeMillis(), _core.value.gps)
+        if (det != null) {
+            addDetection(det)
+            return
+        }
+        _core.value.detections.firstOrNull {
+            it.protocol.startsWith("wifi") && it.mac.equals(result.BSSID, ignoreCase = true)
+        }?.let { refresh(it, result.level) }
+    }
+
+    /** A known target was heard again without matching anything new. */
+    private fun refresh(known: Detection, rssi: Int) {
+        val fix = _core.value.gps
+        addDetection(known.copy(
+            rssi = rssi, lastRssi = rssi, lastSeenMs = System.currentTimeMillis(),
+            lat = fix?.lat, lon = fix?.lon, accuracy = fix?.accuracy))
+    }
+
+    private fun feed(det: Detection) {
+        if (!rooted || !feedThrottle.shouldWrite(det.key, det.confidence, det.lastSeenMs)) return
+        viewModelScope.launch(Dispatchers.IO) { feedWriter.appendDetection(det) }
     }
 
     // --- GPS callback -----------------------------------------------------
@@ -442,9 +546,7 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
         when (classified) {
             is BleScoring.Classified.Hit -> {
                 addDetection(classified.detection)
-                viewModelScope.launch(Dispatchers.IO) {
-                    feedWriter.appendDetection(classified.detection)
-                }
+                feed(classified.detection)
             }
             is BleScoring.Classified.Miss -> {
                 // A found device's other adverts may match nothing on their
@@ -455,11 +557,7 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
                 if (known == null) {
                     _core.update { upsertUnknown(it, classified.unknown) }
                 } else {
-                    val fix = _core.value.gps
-                    addDetection(known.copy(
-                        rssi = result.rssi, lastRssi = result.rssi,
-                        lastSeenMs = System.currentTimeMillis(),
-                        lat = fix?.lat, lon = fix?.lon, accuracy = fix?.accuracy))
+                    refresh(known, result.rssi)
                 }
             }
         }
@@ -480,6 +578,7 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
         // Backstop: destroy the outer su wrapper in case signalStop can't reach
         // the chrooted child (e.g. the su process itself is wedged).
         Thread { bridge.stop() }.apply { isDaemon = true }.start()
+        saveSession(pcap = null)
         stopSensors()
         alerter.release()
         indexer.shutdown()

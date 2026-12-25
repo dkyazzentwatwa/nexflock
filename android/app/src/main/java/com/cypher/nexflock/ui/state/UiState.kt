@@ -94,7 +94,8 @@ sealed interface NexbaseSyncState {
  *  short status line so the user knows where the file landed (or why it
  *  didn't). */
 data class ExportResult(val ok: Boolean, val path: String, val bytes: Long,
-                         val message: String = "")
+                         val message: String = "",
+                         val sharePath: String? = null)     // app-storage copy
 
 // --- top-level state --------------------------------------------------------
 

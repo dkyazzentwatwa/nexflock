@@ -128,6 +128,7 @@ fun NexflockApp(vm: NexflockViewModel) {
                         )
                         MorePage.SETTINGS -> SettingsScreen(
                             state = state,
+                            onMode = vm::setMode,
                             onParkChannel = vm::setParkChannel,
                             onPreflight = vm::runPreflight,
                         )

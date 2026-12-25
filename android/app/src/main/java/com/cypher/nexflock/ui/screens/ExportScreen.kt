@@ -1,6 +1,10 @@
 package com.cypher.nexflock.ui.screens
 
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,17 +13,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
 import androidx.compose.ui.unit.dp
 import com.cypher.nexflock.ui.components.MonoText
 import com.cypher.nexflock.ui.components.NexbaseSyncPill
 import com.cypher.nexflock.ui.components.SectionCard
+import com.cypher.nexflock.ui.state.AppMode
 import com.cypher.nexflock.ui.state.UiState
+import java.io.File
 import com.cypher.nexflock.ui.theme.Danger
 import com.cypher.nexflock.ui.theme.Ok
 
@@ -34,38 +43,37 @@ fun ExportScreen(
     onResync: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().padding(16.dp),
+    val rooted = state.mode == AppMode.ROOTED
+    val context = LocalContext.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
-        SectionCard(title = "Session snapshot") {
+        SectionCard(title = "What you found") {
             Text(
-                "Exports the CURRENT set of scored detections + GPS track — " +
-                "the live session, or whichever past run you've opened from " +
-                "the Runs tab. Files land in /sdcard/nexflock/exports/ " +
-                "(root-write via su; the Nexus 5's WRITE_EXTERNAL_STORAGE " +
-                "doesn't grant sdcard_rw to app processes). Grab via `adb " +
-                "pull` or the Files app.",
+                "Saves the current scan, or whichever past run you have open. " +
+                    "Then share it from here." +
+                    if (rooted) " Rooted mode also copies it to /sdcard/nexflock/exports/." else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
-            Text("${state.detections.size} detections · ${state.track.size} track fixes",
+            Text("${state.detections.size} targets · ${state.track.size} track points",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface)
         }
 
         SectionCard(title = "Export") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ExportButton("KML — Google Earth (waypoints + track)",
+                ExportButton("KML for Google Earth",
                     enabled = state.detections.any { it.located } || state.track.size >= 2,
                     onClick = onKml)
-                ExportButton("GPX 1.1 — waypoints + trkseg",
+                ExportButton("GPX map track",
                     enabled = state.detections.any { it.located } || state.track.size >= 2,
                     onClick = onGpx)
-                ExportButton("JSONL — full-schema detections",
+                ExportButton("JSON, everything recorded",
                     enabled = state.detections.isNotEmpty(), onClick = onJsonl)
-                ExportButton("WiGLE CSV — round-trips through nexbase",
+                ExportButton("WiGLE CSV",
                     enabled = state.detections.isNotEmpty(), onClick = onCsv)
-                ExportButton("PCAP — raw capture from the chroot",
+                if (rooted) ExportButton("Packet capture (to /sdcard)",
                     enabled = state.pcap != null ||
                         state.viewingSession?.pcap != null ||
                         state.savedSessions.firstOrNull()?.pcap != null,
@@ -73,7 +81,7 @@ fun ExportScreen(
             }
         }
 
-        SectionCard(title = "Nexbase") {
+        if (rooted) SectionCard(title = "Nexbase") {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 NexbaseSyncPill(state.nexbase)
             }
@@ -106,6 +114,10 @@ fun ExportScreen(
                     Text("${r.bytes} bytes",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    r.sharePath?.let { path ->
+                        Button(onClick = { share(context, path) },
+                            modifier = Modifier.fillMaxWidth()) { Text("Share") }
+                    }
                 } else if (r.message.isNotEmpty()) {
                     Spacer(Modifier.height(2.dp))
                     Text(r.message,
@@ -117,6 +129,15 @@ fun ExportScreen(
             }
         }
     }
+}
+
+private fun share(context: Context, path: String) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", File(path))
+    val send = Intent(Intent.ACTION_SEND)
+        .setType("application/octet-stream")
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(Intent.createChooser(send, "Share export"))
 }
 
 @Composable

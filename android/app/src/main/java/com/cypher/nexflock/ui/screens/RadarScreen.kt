@@ -75,6 +75,9 @@ fun RadarScreen(
                 )
             }
         }
+        state.wifiNote?.takeIf { state.running }?.let { note ->
+            item { Text(note, style = MaterialTheme.typography.bodySmall, color = TextMuted) }
+        }
         state.detections.firstOrNull { it.key == state.homingKey }?.let { target ->
             item {
                 SectionCard("Homing in") {

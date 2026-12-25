@@ -76,7 +76,8 @@ fun SessionsScreen(
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (state.mode == com.cypher.nexflock.ui.state.AppMode.ROOTED) Row(
+            verticalAlignment = Alignment.CenterVertically) {
             Text("Nexbase", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(8.dp))
