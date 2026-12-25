@@ -41,6 +41,26 @@ import kotlin.math.sin
 private const val HERE_METERS = 5.0
 private val CATEGORIES = listOf("police", "camera", "drone", "tracker", "glasses")
 
+/** Where each blip lands on a radar [width] pixels across. */
+private data class RadarView(val blips: List<Blip>, val headingDeg: Float, val range: Int) {
+    fun positions(width: Float): List<Pair<Blip, Offset>> {
+        val center = Offset(width / 2, width / 2)
+        val radius = width / 2 * 0.9f
+        var nearby = 0
+        return blips.map { blip ->
+            val offset = if (blip.meters < HERE_METERS) {
+                // Spread targets on top of you around a small inner ring.
+                val angle = nearby++ * 1.1
+                Offset((sin(angle) * radius * 0.16).toFloat(), (-cos(angle) * radius * 0.16).toFloat())
+            } else {
+                val (x, y) = RadarGeometry.place(blip.bearing, blip.meters, headingDeg, range, radius)
+                Offset(x, y)
+            }
+            blip to center + offset
+        }
+    }
+}
+
 /**
  * You are in the middle. Each blip is where that target was heard loudest (or,
  * for a drone, where it says it is). [headingDeg] is what is at the top.
@@ -59,24 +79,9 @@ fun Radar(
     val range = RadarGeometry.autoRange(blips.map { it.meters })
     val painters = CATEGORIES.associateWith { rememberVectorPainter(categoryIcon(it)) }
 
-    fun positions(width: Float): List<Pair<Blip, Offset>> {
-        val center = Offset(width / 2, width / 2)
-        val radius = width / 2 * 0.9f
-        var nearby = 0
-        return blips.map { blip ->
-            val offset = if (blip.meters < HERE_METERS) {
-                // Spread targets on top of you around a small inner ring.
-                val angle = nearby++ * 1.1
-                Offset((sin(angle) * radius * 0.16).toFloat(), (-cos(angle) * radius * 0.16).toFloat())
-            } else {
-                val (x, y) = RadarGeometry.place(blip.bearing, blip.meters, headingDeg, range, radius)
-                Offset(x, y)
-            }
-            blip to center + offset
-        }
-    }
-
-    val latest by rememberUpdatedState(::positions)
+    // A data class, so the tap handler below always sees the current values.
+    // (A reference to a local function would compare equal and go stale.)
+    val view by rememberUpdatedState(RadarView(blips, headingDeg, range))
     val open by rememberUpdatedState(onOpen)
 
     Canvas(
@@ -84,7 +89,7 @@ fun Radar(
             .semantics { contentDescription = "Radar, ${blips.size} targets within $range metres" }
             .pointerInput(Unit) {
                 detectTapGestures { tap ->
-                    latest(size.width.toFloat())
+                    view.positions(size.width.toFloat())
                         .minByOrNull { (_, at) -> hypot(at.x - tap.x, at.y - tap.y) }
                         ?.takeIf { (_, at) -> hypot(at.x - tap.x, at.y - tap.y) < 28.dp.toPx() }
                         ?.let { (blip, _) -> open(blip.det) }
@@ -108,7 +113,7 @@ fun Radar(
 
         if (here != null) drawTrack(here, track, headingDeg, range, radius)
 
-        for ((blip, at) in latest(size.width)) {
+        for ((blip, at) in RadarView(blips, headingDeg, range).positions(size.width)) {
             val color = strengthColor(blip.det.strength)
             if (blip.det.key == homingKey) {
                 drawCircle(Orange, 18.dp.toPx(), at, style = Stroke(2.dp.toPx()))
