@@ -65,6 +65,9 @@ logic: `ui/state/UiState.kt`, `AlertLogic`, `RadarGeometry`, `TrackerWatch`, `Re
 `WifiScan`, `FeedThrottle`, `RootCheck`. UI is four tabs (Radar, Feed, Learn, More) in the nexhunt
 look: orange is the only brand color, category shows as icon and name.
 
+The Nexus 5's monitor frames have no radiotap header, so Rooted-mode Wi-Fi arrives as
+`rssi: -100` (`NO_SIGNAL`); never present that as a reading.
+
 ## Commands
 
 ```bash

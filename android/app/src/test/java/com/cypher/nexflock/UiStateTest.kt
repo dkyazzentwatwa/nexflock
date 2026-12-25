@@ -12,6 +12,7 @@ import com.cypher.nexflock.ui.state.confidenceName
 import com.cypher.nexflock.ui.state.distanceLabel
 import com.cypher.nexflock.ui.state.feed
 import com.cypher.nexflock.ui.state.filterMatches
+import com.cypher.nexflock.ui.state.hasSignal
 import com.cypher.nexflock.ui.state.preflightFinished
 import com.cypher.nexflock.ui.state.reduceUi
 import com.cypher.nexflock.ui.state.upsertDetection
@@ -353,5 +354,20 @@ class UiStateTest {
     fun `a preflight that reported is left alone`() {
         val s = UiState(preflightOk = true)
         assertEquals(s, preflightFinished(s))
+    }
+
+    @Test
+    fun `a restore with no network to join is not reported as a failure`() {
+        val s = reduceUi(UiState(), event("restore_complete",
+            """{"connected":false,"ok":false,"states":["monitor_disabled",""" +
+                """"interface_up","supplicant_restarted","restoration_incomplete"]}"""))
+        assertEquals("Wi-Fi is back on, not connected to a network", s.statusLine)
+    }
+
+    @Test
+    fun `a wifi target with the placeholder reading has no signal`() {
+        assertFalse(det(rssi = -100).copy(lastRssi = -100).hasSignal)
+        assertTrue(det(rssi = -60).copy(lastRssi = -60).hasSignal)
+        assertTrue(det(protocol = "bluetooth_le", rssi = -100).copy(lastRssi = -100).hasSignal)
     }
 }

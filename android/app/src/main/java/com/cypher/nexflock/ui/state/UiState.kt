@@ -27,6 +27,22 @@ fun preflightFinished(state: UiState): UiState =
     else state.copy(preflightOk = false,
         checks = listOf(DeviceCheck("root access", false, ROOT_HELP)))
 
+/** What the Wi-Fi backend sends when a capture carries no signal strength. */
+const val NO_SIGNAL = -100
+
+val Detection.hasSignal: Boolean
+    get() = !(protocol.contains("wifi") && lastRssi == NO_SIGNAL)
+
+/** Wi-Fi can be fully back with no network in range to join. */
+private fun restoreStatus(p: JSONObject): String {
+    if (p.optBoolean("connected", false)) return "Wi-Fi restored"
+    val states = p.optJSONArray("states")
+    val done = (0 until (states?.length() ?: 0)).map { states!!.optString(it) }
+    return if (done.containsAll(listOf("monitor_disabled", "interface_up", "supplicant_restarted")))
+        "Wi-Fi is back on, not connected to a network"
+    else "Restore incomplete — toggle Wi-Fi in Quick Settings"
+}
+
 data class GpsFix(
     val lat: Double, val lon: Double, val accuracy: Float, val time: Long,
     val course: Float? = null,   // direction of travel, when moving
@@ -377,8 +393,7 @@ fun reduceUi(state: UiState, event: BackendEvent): UiState {
             // child dies, so onFinished can be late or never arrive. When
             // restore_complete lands the session is definitively over.
             running = false, stopping = false, busy = false,
-            statusLine = if (p.optBoolean("connected", false))
-                "Wi-Fi restored" else "Restore incomplete — toggle Wi-Fi in Quick Settings",
+            statusLine = restoreStatus(p),
         )
         "error" -> state.copy(
             lastError = "${p.optString("code", "error")}: ${p.optString("message", "")}",

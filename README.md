@@ -74,8 +74,15 @@ adb shell "su -c 'chroot /data/local/nhsystem/kali-armhf /usr/bin/python3 /usr/l
 
 ## Status
 
-Unit tests and the debug build pass off-device. Version 0.2.0 has **not yet been
-checked on a phone**: radio behaviour, sounds, compass and the radar need a real
-device.
+Checked on a Nexus 5 (Android 6.0.1), in both modes: scanning, the radar with
+GPS and compass, target details, past runs, KML export with sharing, preflight,
+and Wi-Fi coming back after a Rooted scan.
 
-See `docs/spec.md` for the event contract and `CLAUDE.md` for the code map.
+**Rooted mode on this Nexus 5 has no Wi-Fi signal strength.** Its monitor-mode
+frames carry no radio header, so Wi-Fi targets cannot be homed in on and sit on
+the radar where they were first heard. Bluetooth is unaffected, and Standard
+mode reports Wi-Fi strength.
+
+Not yet checked: the first-find chirps and vibration (no strong target was in
+range), a real camera, body cam or drone, a phone without root, joining a
+network again after a Rooted scan, and the GPX, JSON and CSV exports.

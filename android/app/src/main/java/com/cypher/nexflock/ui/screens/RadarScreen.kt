@@ -31,6 +31,7 @@ import com.cypher.nexflock.ui.components.SectionCard
 import com.cypher.nexflock.ui.components.SectionHeader
 import com.cypher.nexflock.ui.state.Detection
 import com.cypher.nexflock.ui.state.UiState
+import com.cypher.nexflock.ui.state.hasSignal
 import com.cypher.nexflock.ui.state.blips
 import com.cypher.nexflock.ui.state.distanceLabel
 import com.cypher.nexflock.ui.state.feed
@@ -133,7 +134,10 @@ fun RadarScreen(
                 Text("Waiting for GPS. Targets are listed below until it locks.",
                     style = MaterialTheme.typography.bodySmall, color = TextMuted)
             } else if (found.isNotEmpty()) {
-                Text("Blips mark where each signal was loudest. Walk around to sharpen them.",
+                Text(if (state.detections.all { it.hasSignal })
+                    "Blips mark where each signal was loudest. Walk around to sharpen them."
+                else "This phone's Rooted mode gives no Wi-Fi signal strength, so Wi-Fi " +
+                    "blips mark where each was first heard.",
                     style = MaterialTheme.typography.bodySmall, color = TextMuted)
             }
         }

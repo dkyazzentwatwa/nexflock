@@ -33,6 +33,7 @@ import com.cypher.nexflock.ui.components.categoryName
 import com.cypher.nexflock.ui.components.strengthColor
 import com.cypher.nexflock.ui.state.Detection
 import com.cypher.nexflock.ui.state.Oui
+import com.cypher.nexflock.ui.state.hasSignal
 import com.cypher.nexflock.ui.theme.TextMuted
 
 /** One target: what it is in plain words first, the radio evidence below. */
@@ -68,7 +69,8 @@ fun DetailScreen(
                 }
                 distance?.let {
                     VerticalSpace(8.dp)
-                    Text("About $it from you", style = MaterialTheme.typography.titleMedium)
+                    Text(if (it == "right here") "Right here" else "About $it from you",
+                        style = MaterialTheme.typography.titleMedium)
                 }
             }
             if (det.category == "drone") {
@@ -85,14 +87,20 @@ fun DetailScreen(
                 Oui.vendor(det.mac)?.let { Field("Hardware maker", it) }
                 Field("Heard over", if (det.protocol.contains("wifi"))
                     "Wi-Fi channel ${det.channel}" else "Bluetooth LE")
-                Field("Signal now / loudest", "${det.lastRssi} / ${det.rssi} dBm")
+                Field("Signal now / loudest", if (det.hasSignal)
+                    "${det.lastRssi} / ${det.rssi} dBm" else "not reported")
                 Field("Times heard", "${det.hits}")
-                Field("Heard loudest at", position(det.lat, det.lon))
+                Field(if (det.hasSignal) "Heard loudest at" else "First heard at",
+                    position(det.lat, det.lon))
                 Field("Matched rules", det.signatureIds)
                 if (det.manufacturer.isNotEmpty()) Field("Manufacturer bytes", det.manufacturer)
                 if (det.serviceUuids.isNotEmpty()) Field("Service UUIDs", det.serviceUuids)
             }
-            onHomeIn?.let {
+            if (!det.hasSignal) {
+                Text("This phone's Rooted mode gives no signal strength for Wi-Fi, so " +
+                    "homing in can't work on this one. Standard mode can.",
+                    style = MaterialTheme.typography.bodySmall, color = TextMuted)
+            } else onHomeIn?.let {
                 Button(onClick = it, modifier = Modifier.fillMaxWidth()) { Text("Home in") }
             }
             OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }

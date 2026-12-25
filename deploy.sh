@@ -82,4 +82,4 @@ $ADB shell "su -c '
 echo ""
 echo "If the md5s match, you're deployed. Verify import + catalog with:"
 echo "  adb shell \"su -c 'chroot $K /usr/bin/python3 /usr/local/bin/nhnexflock --json preflight'\""
-echo "Expect: preflight_complete{ok:true} and a check{name:catalog_load,status:ok,detail:nexflock-1 ...}"
+echo "Expect: preflight_complete{ok:true} and a check{name:catalog_load,status:ok,detail:nexflock-2 ...}"
