@@ -1,19 +1,19 @@
 package com.cypher.nexflock.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -21,94 +21,84 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.cypher.nexflock.ui.components.EvidenceBadge
-import com.cypher.nexflock.ui.components.FamilyBadge
+import com.cypher.nexflock.Catalog
 import com.cypher.nexflock.ui.components.MonoText
 import com.cypher.nexflock.ui.components.SectionCard
+import com.cypher.nexflock.ui.components.StrengthTag
+import com.cypher.nexflock.ui.components.VerticalSpace
+import com.cypher.nexflock.ui.components.categoryIcon
+import com.cypher.nexflock.ui.components.categoryName
+import com.cypher.nexflock.ui.components.strengthColor
 import com.cypher.nexflock.ui.state.Detection
 import com.cypher.nexflock.ui.state.Oui
-import com.cypher.nexflock.ui.theme.CandidatePurple
+import com.cypher.nexflock.ui.theme.TextMuted
 
-/** Tap-only leaf overlay — shows full evidence for one Detection. */
+/** One target: what it is in plain words first, the radio evidence below. */
 @Composable
-fun DetailScreen(det: Detection, onClose: () -> Unit) {
+fun DetailScreen(det: Detection, catalog: Catalog, distance: String?, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
-    Box(Modifier.fillMaxSize()
-        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.95f))
-        .clickable(onClick = onClose)) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
-            Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxSize().systemBarsPadding()
+                .verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            SectionCard(title = null) {
-                // Header — family, name/ssid, tap to close hint.
+            SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    FamilyBadge(det.family, det.candidate)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (det.ssid.isNotEmpty()) det.ssid
-                        else if (det.name.isNotEmpty()) det.name
-                        else "(no name)",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Icon(categoryIcon(det.category), null,
+                        tint = strengthColor(det.strength), modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(det.label.ifEmpty { categoryName(det.category) },
+                            style = MaterialTheme.typography.titleLarge)
+                        Text(categoryName(det.category),
+                            style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                    }
+                    StrengthTag(det.strength)
                 }
-                Spacer(Modifier.height(4.dp))
-                EvidenceBadge(det.evidence, det.confidenceLabel)
-                Spacer(Modifier.height(12.dp))
-                Field("MAC", det.mac, mono = true)
-                Field("OUI", "${det.oui}${Oui.vendor(det.mac)?.let { " · $it" } ?: ""}")
-                Field("Protocol", det.protocol)
-                Field("Family", det.family.ifEmpty { "(unknown)" })
-                if (det.protocol.contains("wifi")) {
-                    Field("Channel", "${det.channel}")
-                    Field("Frequency", "${det.frequency} MHz")
-                    if (det.ssid.isNotEmpty()) Field("SSID", det.ssid)
+                catalog.ruleFor(det.signatureIds)?.let { rule ->
+                    VerticalSpace(10.dp)
+                    Text(rule.explain, style = MaterialTheme.typography.bodyMedium)
                 }
-                Field("Signal", "${det.rssi} dBm")
-                Field("Method", det.method, mono = true)
-                Field("Signature ids", det.signatureIds, mono = true)
-                Field("Confidence",
-                    "${det.confidence} · ${det.confidenceLabel} · ${det.evidence}")
-                if (det.candidate) Field(
-                    "Status",
-                    "CANDIDATE — investigate, do not act on this alone",
-                    valueColor = CandidatePurple)
-                Field("Hits", "${det.hits}")
-                if (det.protocol.contains("bluetooth")) {
-                    if (det.name.isNotEmpty()) Field("BLE name", det.name)
-                    if (det.manufacturer.isNotEmpty()) Field(
-                        "Manufacturer bytes", det.manufacturer, mono = true)
-                    if (det.serviceUuids.isNotEmpty()) Field(
-                        "Service UUIDs", det.serviceUuids, mono = true)
+                distance?.let {
+                    VerticalSpace(8.dp)
+                    Text("About $it from you", style = MaterialTheme.typography.titleMedium)
                 }
-                if (det.lat != null && det.lon != null) {
-                    Field("Location", "%.5f, %.5f (±%.0f m)".format(
-                        det.lat, det.lon, det.accuracy ?: -1f))
-                } else {
-                    Field("Location", "no fix at receipt time")
-                }
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = onClose,
-                    modifier = Modifier.fillMaxWidth()) { Text("Close") }
             }
+            if (det.category == "drone") {
+                SectionCard("What the drone reports") {
+                    Field("Id", det.droneId ?: "not received yet")
+                    Field("Drone position", position(det.droneLat, det.droneLon))
+                    Field("Operator position", position(det.operatorLat, det.operatorLon))
+                }
+            }
+            SectionCard("Radio details") {
+                if (det.ssid.isNotEmpty()) Field("Network name", det.ssid)
+                if (det.name.isNotEmpty()) Field("Bluetooth name", det.name)
+                Field("Address", det.mac)
+                Oui.vendor(det.mac)?.let { Field("Hardware maker", it) }
+                Field("Heard over", if (det.protocol.contains("wifi"))
+                    "Wi-Fi channel ${det.channel}" else "Bluetooth LE")
+                Field("Signal now / loudest", "${det.lastRssi} / ${det.rssi} dBm")
+                Field("Times heard", "${det.hits}")
+                Field("Heard loudest at", position(det.lat, det.lon))
+                Field("Matched rules", det.signatureIds)
+                if (det.manufacturer.isNotEmpty()) Field("Manufacturer bytes", det.manufacturer)
+                if (det.serviceUuids.isNotEmpty()) Field("Service UUIDs", det.serviceUuids)
+            }
+            OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
         }
     }
 }
 
+private fun position(lat: Double?, lon: Double?): String =
+    if (lat != null && lon != null) "%.5f, %.5f".format(lat, lon) else "unknown"
+
 @Composable
-private fun Field(label: String, value: String,
-                   mono: Boolean = false,
-                   valueColor: androidx.compose.ui.graphics.Color =
-                       MaterialTheme.colorScheme.onSurface) {
+private fun Field(label: String, value: String) {
     Column(Modifier.padding(vertical = 4.dp)) {
-        Text(label.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (mono) MonoText(value, color = valueColor)
-        else Text(value, style = MaterialTheme.typography.bodyMedium,
-                    color = valueColor)
+        Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = TextMuted)
+        MonoText(value)
     }
 }

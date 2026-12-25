@@ -1,11 +1,12 @@
 package com.cypher.nexflock.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,137 +14,212 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AirplanemodeActive
+import androidx.compose.material.icons.filled.LocalPolice
+import androidx.compose.material.icons.filled.Sell
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.cypher.nexflock.ui.state.Detection
 import com.cypher.nexflock.ui.state.NexbaseSyncState
-import com.cypher.nexflock.ui.theme.Amber
-import com.cypher.nexflock.ui.theme.CandidatePurple
-import com.cypher.nexflock.ui.theme.Cyan
+import com.cypher.nexflock.ui.theme.Danger
 import com.cypher.nexflock.ui.theme.DataStyle
-import com.cypher.nexflock.ui.theme.ErrorRed
-import com.cypher.nexflock.ui.theme.OkGreen
-import com.cypher.nexflock.ui.theme.WarnAmber
+import com.cypher.nexflock.ui.theme.Ok
+import com.cypher.nexflock.ui.theme.Orange
+import com.cypher.nexflock.ui.theme.OrangeGlow
+import com.cypher.nexflock.ui.theme.Outline
+import com.cypher.nexflock.ui.theme.TextMuted
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Reserved for MAC / BSSID / hex / chroot paths so machine data is scannable. */
+/** Monospace text, reserved for machine data (MAC / channel / hex). */
 @Composable
 fun MonoText(text: String, modifier: Modifier = Modifier,
-              color: Color = MaterialTheme.colorScheme.onSurface) {
-    Text(text = text, style = DataStyle, color = color, modifier = modifier)
+             color: Color = MaterialTheme.colorScheme.onSurface) {
+    Text(text = text, modifier = modifier, style = DataStyle, color = color)
 }
 
-/** Amber-outlined pill for a short key-value stat. */
+/** nexhunt's title lockup: orange prompt, screen name, live status line. */
 @Composable
-fun StatPill(label: String, value: String, accent: Color = Amber) {
-    Surface(
-        modifier = Modifier.padding(end = 8.dp, bottom = 8.dp),
-        shape = RoundedCornerShape(999.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = androidx.compose.foundation.BorderStroke(1.dp, accent),
-    ) {
-        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(8.dp))
-            Text(value, style = MaterialTheme.typography.labelLarge,
-                color = accent, fontWeight = FontWeight.SemiBold)
+fun Wordmark(title: String, status: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("\u203A", style = DataStyle.copy(fontSize = 17.sp), color = Orange,
+                fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 6.dp))
+            Text(title, style = DataStyle.copy(fontSize = 16.sp), fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+        }
+        if (status.isNotBlank()) {
+            Text(status, style = DataStyle.copy(fontSize = 11.sp), color = TextMuted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-/** Family badge — amber for confirmed Flock/Raven, purple for candidate. */
+/**
+ * Surface card with the orange left spine. The spine is drawn, not laid out, so
+ * lazy lists can live inside the card.
+ */
 @Composable
-fun FamilyBadge(family: String, candidate: Boolean) {
-    val (label, color) = when {
-        family.isEmpty() -> "unknown" to MaterialTheme.colorScheme.onSurfaceVariant
-        candidate -> family.uppercase() to CandidatePurple
-        family == "raven" -> "RAVEN" to Cyan
-        else -> family.uppercase() to Amber
+fun SectionCard(
+    title: String? = null,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    val body: @Composable ColumnScope.() -> Unit = {
+        Column(
+            Modifier.fillMaxWidth()
+                .drawBehind { drawRect(Orange, size = Size(2.dp.toPx(), size.height)) }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            if (title != null) SectionHeader(title)
+            content()
+        }
     }
-    Surface(shape = RoundedCornerShape(4.dp), color = color.copy(alpha = 0.15f),
-        modifier = Modifier.border(1.dp, color, RoundedCornerShape(4.dp))) {
-        Text(label, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelSmall, color = color,
-            fontWeight = FontWeight.Bold)
-    }
-}
-
-/** Evidence tier + confidence label — small colored bar. */
-@Composable
-fun EvidenceBadge(evidence: String, confidenceLabel: String) {
-    val color = when (evidence) {
-        "high" -> OkGreen
-        "medium" -> WarnAmber
-        else -> CandidatePurple
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(width = 8.dp, height = 12.dp).background(color, RoundedCornerShape(2.dp)))
-        Spacer(Modifier.width(6.dp))
-        Text("$confidenceLabel · $evidence".uppercase(),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.Medium)
-    }
-}
-
-/** Rendered as a persistent banner at the top of LiveScreen. Amber border,
- *  slightly translucent surface. */
-@Composable
-fun AuthorizedUseBanner(text: String) {
-    Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth()
-            .border(1.dp, Amber.copy(alpha = 0.6f), RoundedCornerShape(6.dp))) {
-        Text(text, modifier = Modifier.padding(12.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+    val border = BorderStroke(1.dp, Outline.copy(alpha = 0.7f))
+    if (onClick == null) {
+        Card(modifier = modifier.fillMaxWidth(), colors = colors, border = border,
+            shape = shape, content = body)
+    } else {
+        Card(onClick = onClick, modifier = modifier.fillMaxWidth(), colors = colors,
+            border = border, shape = shape, content = body)
     }
 }
 
 @Composable
-fun ErrorBanner(message: String) {
-    Surface(shape = RoundedCornerShape(6.dp), color = ErrorRed.copy(alpha = 0.12f),
-        modifier = Modifier.fillMaxWidth()
-            .border(1.dp, ErrorRed.copy(alpha = 0.7f), RoundedCornerShape(6.dp))) {
-        Text(message, modifier = Modifier.padding(12.dp),
-            style = MaterialTheme.typography.bodyMedium, color = ErrorRed)
+fun SectionHeader(title: String, modifier: Modifier = Modifier) {
+    Text(title.uppercase(), modifier = modifier.padding(bottom = 6.dp),
+        style = DataStyle.copy(fontSize = 11.sp, letterSpacing = 1.sp), color = OrangeGlow)
+}
+
+fun categoryIcon(category: String): ImageVector = when (category) {
+    "police" -> Icons.Filled.LocalPolice
+    "drone" -> Icons.Filled.AirplanemodeActive
+    "tracker" -> Icons.Filled.Sell
+    "glasses" -> Icons.Filled.Visibility
+    else -> Icons.Filled.Videocam
+}
+
+fun categoryName(category: String): String = when (category) {
+    "police" -> "Police gear"
+    "drone" -> "Drone"
+    "tracker" -> "Tracker"
+    "glasses" -> "Smart glasses"
+    else -> "Camera / sensor"
+}
+
+/** One brand color: how sure we are is brightness plus a word. */
+fun strengthColor(strength: String): Color = when (strength) {
+    "Strong" -> Orange
+    "Likely" -> OrangeGlow
+    else -> TextMuted
+}
+
+@Composable
+fun StrengthTag(strength: String) {
+    val color = strengthColor(strength)
+    Box(Modifier.clip(CircleShape)
+        .border(1.dp, color.copy(alpha = 0.6f), CircleShape)
+        .background(color.copy(alpha = if (strength == "Strong") 0.2f else 0.08f))
+        .padding(horizontal = 9.dp, vertical = 3.dp)) {
+        Text(strength, style = MaterialTheme.typography.labelSmall, color = color,
+            fontWeight = FontWeight.SemiBold)
     }
 }
 
-/** Nexbase sync status pill — Idle/Running/OkAt/Failed with a colored dot. */
+/** What a target is, in words: the list row used by Radar and Feed. */
+@Composable
+fun DetectionRow(det: Detection, following: Boolean, distance: String?, onClick: () -> Unit) {
+    SectionCard(onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(categoryIcon(det.category), categoryName(det.category),
+                tint = strengthColor(det.strength), modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(det.label.ifEmpty { categoryName(det.category) },
+                    style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface)
+                Text(listOfNotNull(
+                    det.ssid.ifEmpty { det.name }.ifEmpty { null },
+                    distance,
+                    if (det.protocol.contains("wifi")) "Wi-Fi" else "Bluetooth",
+                ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = TextMuted,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (following) Text("Moving with you",
+                    style = MaterialTheme.typography.labelSmall, color = Danger)
+            }
+            Spacer(Modifier.width(8.dp))
+            StrengthTag(det.strength)
+        }
+    }
+}
+
+@Composable
+fun ErrorBanner(message: String, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.fillMaxWidth()
+            .border(1.dp, Danger.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .background(Danger.copy(alpha = 0.10f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(Icons.Filled.Warning, null, tint = Danger, modifier = Modifier.size(18.dp))
+        Text(message, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f),
+            maxLines = 3, overflow = TextOverflow.Ellipsis)
+        TextButton(onClick = onDismiss) { Text("Dismiss", color = Danger) }
+    }
+}
+
+/** Nexbase sync status (Rooted mode). */
 @Composable
 fun NexbaseSyncPill(state: NexbaseSyncState) {
     val (label, color) = when (state) {
-        is NexbaseSyncState.Idle -> "nexbase idle" to MaterialTheme.colorScheme.onSurfaceVariant
-        is NexbaseSyncState.Running -> "nexbase syncing…" to Cyan
+        is NexbaseSyncState.Idle -> "nexbase idle" to TextMuted
+        is NexbaseSyncState.Running -> "nexbase syncing…" to OrangeGlow
         is NexbaseSyncState.OkAt -> {
-            val when_ = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(state.time))
-            "nexbase synced · ${state.networks} nets · ${state.alerts} alerts · $when_" to OkGreen
+            val at = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(state.time))
+            "nexbase synced · ${state.networks} nets · ${state.alerts} alerts · $at" to Ok
         }
-        is NexbaseSyncState.Failed -> "nexbase sync failed" to ErrorRed
+        is NexbaseSyncState.Failed -> "nexbase sync failed" to Danger
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).background(color, RoundedCornerShape(4.dp)))
+        Box(Modifier.size(8.dp).background(color, CircleShape))
         Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = color)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = color)
     }
 }
 
-/** Generic destructive-action confirmation. Modeled on nexhunt's ConfirmDialog. */
 @Composable
 fun ConfirmDialog(
     title: String,
@@ -154,34 +230,16 @@ fun ConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Filled.Warning, null, tint = Orange) },
         title = { Text(title) },
         text = { Text(message, style = MaterialTheme.typography.bodyMedium) },
         confirmButton = {
-            TextButton(onClick = { onConfirm(); onDismiss() }) {
-                Text(confirmLabel, color = Amber)
-            }
+            TextButton(onClick = { onConfirm(); onDismiss() }) { Text(confirmLabel, color = Orange) }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
     )
 }
 
 @Composable
-fun SectionCard(title: String? = null, padding: PaddingValues = PaddingValues(16.dp),
-                 content: @Composable () -> Unit) {
-    Card(colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(padding)) {
-            if (title != null) {
-                Text(title, style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(12.dp))
-            }
-            content()
-        }
-    }
-}
+fun VerticalSpace(height: androidx.compose.ui.unit.Dp) = Spacer(Modifier.height(height))

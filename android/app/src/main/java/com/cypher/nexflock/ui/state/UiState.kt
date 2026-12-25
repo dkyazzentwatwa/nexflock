@@ -1,13 +1,20 @@
 package com.cypher.nexflock.ui.state
 
 import com.cypher.nexflock.BackendEvent
+import com.cypher.nexflock.RadarGeometry
 import org.json.JSONObject
 
 // --- destinations, enums, sub-records ---------------------------------------
 
-enum class Destination { LIVE, DETECTIONS, MAP, SESSIONS, CATALOG, EXPORT }
+enum class Destination { RADAR, FEED, LEARN, MORE }
 
-enum class DetectionFilter { All, Wifi, Ble, Raven, Axon, Candidate, Unknown }
+/** Screens reached from the More tab. */
+enum class MorePage { RUNS, EXPORT, SETTINGS, SIGNATURES }
+
+/** STANDARD works on any Android phone; ROOTED adds monitor-mode Wi-Fi. */
+enum class AppMode { STANDARD, ROOTED }
+
+enum class DetectionFilter { All, Police, Cameras, Drones, Trackers, Glasses }
 
 data class DeviceCheck(val name: String, val ok: Boolean, val detail: String = "")
 
@@ -90,7 +97,7 @@ data class ExportResult(val ok: Boolean, val path: String, val bytes: Long,
 
 data class UiState(
     val busy: Boolean = false,
-    val statusLine: String = "Idle",
+    val statusLine: String = "Ready when you are",
     val checks: List<DeviceCheck> = emptyList(),
     val preflightOk: Boolean? = null,
     val running: Boolean = false,
@@ -112,7 +119,18 @@ data class UiState(
     val filter: DetectionFilter = DetectionFilter.All,
     val log: List<String> = emptyList(),
     val lastError: String? = null,
-    val destination: Destination = Destination.LIVE,
+    val destination: Destination = Destination.RADAR,
+    val morePage: MorePage? = null,
+    val mode: AppMode = AppMode.STANDARD,
+    val rootAvailable: Boolean = false,
+    val showIntro: Boolean = false,
+    val muted: Boolean = false,
+    val northUp: Boolean = false,
+    val heading: Float? = null,                        // compass, degrees
+    val homingKey: String? = null,                     // Detection.key being homed in on
+    val homingLost: Boolean = false,
+    val following: Set<String> = emptySet(),           // tracker keys moving with you
+    val wifiNote: String? = null,                      // Standard-mode Wi-Fi limits
     val nexbase: NexbaseSyncState = NexbaseSyncState.Idle,
     // Phase 6 additions
     val savedSessions: List<com.cypher.nexflock.SavedSession> = emptyList(),
@@ -231,18 +249,31 @@ private fun mergeTokens(a: String, b: String): String {
 
 fun filterMatches(det: Detection, filter: DetectionFilter): Boolean = when (filter) {
     DetectionFilter.All -> true
-    DetectionFilter.Wifi -> det.protocol.contains("wifi")
-    DetectionFilter.Ble -> det.protocol.contains("bluetooth")
-    DetectionFilter.Raven -> det.family == "raven"
-    DetectionFilter.Axon -> det.family == "axon"
-    DetectionFilter.Candidate -> det.candidate
-    DetectionFilter.Unknown -> det.family.isEmpty()
+    DetectionFilter.Police -> det.category == "police"
+    DetectionFilter.Cameras -> det.category == "camera"
+    DetectionFilter.Drones -> det.category == "drone"
+    DetectionFilter.Trackers -> det.category == "tracker"
+    DetectionFilter.Glasses -> det.category == "glasses"
 }
 
 fun UiState.feed(filter: DetectionFilter = this.filter): List<Detection> =
     detections
         .filter { filterMatches(it, filter) }
         .sortedByDescending { it.lastSeenMs }
+
+/** How far away a target is: a drone's own position if it reports one,
+ *  otherwise where it was heard loudest. Null without both positions. */
+fun UiState.distanceLabel(det: Detection): String? {
+    val here = gps ?: return null
+    val lat = det.droneLat ?: det.lat ?: return null
+    val lon = det.droneLon ?: det.lon ?: return null
+    val meters = RadarGeometry.distanceMeters(here.lat, here.lon, lat, lon)
+    return when {
+        meters < 10 -> "right here"
+        meters < 1000 -> "${Math.round(meters / 10) * 10} m"
+        else -> String.format(java.util.Locale.US, "%.1f km", meters / 1000)
+    }
+}
 
 // --- reducer ----------------------------------------------------------------
 
@@ -294,12 +325,10 @@ fun reduceUi(state: UiState, event: BackendEvent): UiState {
             elapsed = p.optInt("elapsed", state.elapsed),
             channel = p.optInt("channel", state.channel),
             apsSeen = p.optInt("aps_seen", state.apsSeen),
-            hits = p.optInt("hits", state.hits),
             pcapBytes = p.optLong("pcap_bytes", state.pcapBytes),
         )
         "detect_complete" -> state.copy(
             running = false, stopping = false,
-            hits = p.optInt("hits", state.hits),
             pcap = p.optStringOrNull("pcap"),
             statusLine = "Stopping — restoring Wi-Fi…",
         )

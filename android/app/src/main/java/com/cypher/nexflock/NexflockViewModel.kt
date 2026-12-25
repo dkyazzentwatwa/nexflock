@@ -76,31 +76,22 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
         bridge.runJson(BackendCommand.json("preflight"), listener())
     }
 
-    fun startDetect(channels: List<Int> = listOf(1, 6, 11), dwellMs: Int = 400) {
+    fun startDetect(dwellMs: Int = 400) {
         sessionStartMs = System.currentTimeMillis()
+        val park = _core.value.parkChannel
         _core.update { it.copy(
-            parkChannel = null, busy = true, lastError = null,
+            busy = true, lastError = null, viewingSession = null,
             detections = emptyList(), unknowns = emptyList(),
             track = emptyList(), hits = 0, apsSeen = 0,
         ) }
         startSensors()
-        val args = mutableListOf("detect", "--channels")
-        channels.forEach { args += it.toString() }
-        args += listOf("--dwell-ms", dwellMs.toString())
-        stream = bridge.runJson(args, listener())
-    }
-
-    fun startPark(channel: Int, dwellMs: Int = 400) {
-        sessionStartMs = System.currentTimeMillis()
-        _core.update { it.copy(
-            parkChannel = channel, busy = true, lastError = null,
-            detections = emptyList(), unknowns = emptyList(),
-            track = emptyList(), hits = 0, apsSeen = 0,
-        ) }
-        startSensors()
-        stream = bridge.runJson(BackendCommand.json(
-            "park", "--channel", channel.toString(),
-            "--dwell-ms", dwellMs.toString()), listener())
+        val args = if (park != null) {
+            listOf("park", "--channel", park.toString(), "--dwell-ms", dwellMs.toString())
+        } else {
+            listOf("detect", "--channels", "1", "6", "11", "--dwell-ms", dwellMs.toString())
+        }
+        stream = bridge.runJson(
+            BackendCommand.json(args.first(), *args.drop(1).toTypedArray()), listener())
     }
 
     fun stopDetect() {
@@ -115,8 +106,13 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
         _core.update { it.copy(filter = f) }
     }
     fun setDestination(d: com.cypher.nexflock.ui.state.Destination) {
-        _core.update { it.copy(destination = d) }
+        _core.update { it.copy(destination = d, morePage = null) }
     }
+    fun openMorePage(page: com.cypher.nexflock.ui.state.MorePage?) {
+        _core.update { it.copy(morePage = page) }
+    }
+    /** null = hop 1/6/11, otherwise stay on one channel (Rooted mode). */
+    fun setParkChannel(channel: Int?) = _core.update { it.copy(parkChannel = channel) }
     fun dismissError() = _core.update { it.copy(lastError = null) }
     fun openDetail(det: com.cypher.nexflock.ui.state.Detection) {
         _core.update { it.copy(selectedDetection = det) }

@@ -7,7 +7,9 @@ import com.cypher.nexflock.ui.state.MAX_DETECTIONS
 import com.cypher.nexflock.ui.state.MAX_UNKNOWNS
 import com.cypher.nexflock.ui.state.UiState
 import com.cypher.nexflock.ui.state.Unknown
+import com.cypher.nexflock.ui.state.GpsFix
 import com.cypher.nexflock.ui.state.confidenceName
+import com.cypher.nexflock.ui.state.distanceLabel
 import com.cypher.nexflock.ui.state.feed
 import com.cypher.nexflock.ui.state.filterMatches
 import com.cypher.nexflock.ui.state.reduceUi
@@ -242,20 +244,32 @@ class UiStateTest {
     // --- filter and feed --------------------------------------------------
 
     @Test
-    fun `filterMatches routes each protocol and family correctly`() {
-        val wifiFlock = det(protocol = "wifi_2_4ghz", family = "flock")
-        val bleRaven = det(protocol = "bluetooth_le", family = "raven")
-        val bleAxon = det(protocol = "bluetooth_le", family = "axon",
-            candidate = true)
-        val unknownBle = det(protocol = "bluetooth_le", family = "")
+    fun `filterMatches routes each category`() {
+        val camera = det()
+        for ((category, filter) in listOf(
+            "police" to DetectionFilter.Police, "camera" to DetectionFilter.Cameras,
+            "drone" to DetectionFilter.Drones, "tracker" to DetectionFilter.Trackers,
+            "glasses" to DetectionFilter.Glasses)) {
+            val d = camera.copy(category = category)
+            assertTrue(filterMatches(d, DetectionFilter.All))
+            assertTrue("$category", filterMatches(d, filter))
+        }
+        assertFalse(filterMatches(camera, DetectionFilter.Drones))
+    }
 
-        assertTrue(filterMatches(wifiFlock, DetectionFilter.All))
-        assertTrue(filterMatches(wifiFlock, DetectionFilter.Wifi))
-        assertFalse(filterMatches(wifiFlock, DetectionFilter.Ble))
-        assertTrue(filterMatches(bleRaven, DetectionFilter.Raven))
-        assertTrue(filterMatches(bleAxon, DetectionFilter.Axon))
-        assertTrue(filterMatches(bleAxon, DetectionFilter.Candidate))
-        assertTrue(filterMatches(unknownBle, DetectionFilter.Unknown))
+    @Test
+    fun `detect_tick never overrides the app's own count of targets`() {
+        val s0 = upsertDetection(UiState(), det())
+        val s1 = reduceUi(s0, event("detect_tick", """{"hits":0,"elapsed":3}"""))
+        assertEquals(1, s1.hits)
+    }
+
+    @Test
+    fun `upsert keeps the loudest signal but remembers the newest`() {
+        val s0 = upsertDetection(UiState(), det(rssi = -50).copy(lastRssi = -50))
+        val s1 = upsertDetection(s0, det(rssi = -80, lastSeenMs = 2_000L).copy(lastRssi = -80))
+        assertEquals(-50, s1.detections[0].rssi)
+        assertEquals(-80, s1.detections[0].lastRssi)
     }
 
     @Test
@@ -267,9 +281,7 @@ class UiStateTest {
         val newestFirst = s.feed().map { it.mac }
         assertEquals(listOf("03:00:00:00:00:03", "02:00:00:00:00:02", "01:00:00:00:00:01"),
             newestFirst)
-        val ravenOnly = s.feed(DetectionFilter.Raven)
-        assertEquals(1, ravenOnly.size)
-        assertEquals("02:00:00:00:00:02", ravenOnly[0].mac)
+        assertTrue(s.feed(DetectionFilter.Drones).isEmpty())
     }
 
     // --- confidenceName mapping (mirror of flock-cube models.cpp) ---------
@@ -288,9 +300,24 @@ class UiStateTest {
     // --- Destinations enum stability --------------------------------------
 
     @Test
-    fun `destinations enum has the six expected screens`() {
-        val names = Destination.entries.map { it.name }
-        assertEquals(listOf("LIVE", "DETECTIONS", "MAP", "SESSIONS", "CATALOG", "EXPORT"),
-            names)
+    fun `four tabs`() {
+        assertEquals(listOf("RADAR", "FEED", "LEARN", "MORE"),
+            Destination.entries.map { it.name })
+    }
+
+    @Test
+    fun `distance is shown in metres then kilometres, only with both positions`() {
+        val here = UiState(gps = GpsFix(40.0, -105.0, 5f, 0L))
+        assertEquals("110 m", here.distanceLabel(det().copy(lat = 40.001, lon = -105.0)))
+        assertEquals("1.1 km", here.distanceLabel(det().copy(lat = 40.01, lon = -105.0)))
+        assertNull(here.distanceLabel(det()))
+        assertNull(UiState().distanceLabel(det().copy(lat = 40.0, lon = -105.0)))
+    }
+
+    @Test
+    fun `a drone's own reported position wins over where we heard it`() {
+        val here = UiState(gps = GpsFix(40.0, -105.0, 5f, 0L))
+        val drone = det().copy(lat = 40.0, lon = -105.0, droneLat = 40.001, droneLon = -105.0)
+        assertEquals("110 m", here.distanceLabel(drone))
     }
 }

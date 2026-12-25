@@ -20,8 +20,8 @@ import com.cypher.nexflock.ui.components.MonoText
 import com.cypher.nexflock.ui.components.NexbaseSyncPill
 import com.cypher.nexflock.ui.components.SectionCard
 import com.cypher.nexflock.ui.state.UiState
-import com.cypher.nexflock.ui.theme.ErrorRed
-import com.cypher.nexflock.ui.theme.OkGreen
+import com.cypher.nexflock.ui.theme.Danger
+import com.cypher.nexflock.ui.theme.Ok
 
 @Composable
 fun ExportScreen(
@@ -95,7 +95,7 @@ fun ExportScreen(
 
         state.lastExport?.let { r ->
             SectionCard(title = "Last export") {
-                val color = if (r.ok) OkGreen else ErrorRed
+                val color = if (r.ok) Ok else Danger
                 Text(if (r.ok) "OK" else "Failed",
                     style = MaterialTheme.typography.labelLarge,
                     color = color)
@@ -110,7 +110,7 @@ fun ExportScreen(
                     Spacer(Modifier.height(2.dp))
                     Text(r.message,
                         style = MaterialTheme.typography.bodySmall,
-                        color = ErrorRed)
+                        color = Danger)
                 }
                 Spacer(Modifier.height(8.dp))
                 TextButton(onClick = onDismiss) { Text("Dismiss") }
