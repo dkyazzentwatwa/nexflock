@@ -18,6 +18,15 @@ enum class DetectionFilter { All, Police, Cameras, Drones, Trackers, Glasses }
 
 data class DeviceCheck(val name: String, val ok: Boolean, val detail: String = "")
 
+const val ROOT_HELP = "Root access was refused or is missing. In Magisk, open Superuser " +
+    "and turn on nexflock, or switch to Standard in Settings."
+
+/** A preflight that ends without reporting never started: su said no. */
+fun preflightFinished(state: UiState): UiState =
+    if (state.preflightOk != null) state
+    else state.copy(preflightOk = false,
+        checks = listOf(DeviceCheck("root access", false, ROOT_HELP)))
+
 data class GpsFix(
     val lat: Double, val lon: Double, val accuracy: Float, val time: Long,
     val course: Float? = null,   // direction of travel, when moving

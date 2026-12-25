@@ -6,6 +6,8 @@ import android.net.wifi.ScanResult as WifiResult
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.cypher.nexflock.ui.state.AppMode
+import com.cypher.nexflock.ui.state.ROOT_HELP
+import com.cypher.nexflock.ui.state.preflightFinished
 import com.cypher.nexflock.ui.state.Detection
 import com.cypher.nexflock.ui.state.GpsFix
 import com.cypher.nexflock.ui.state.ExportResult
@@ -111,10 +113,12 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
     // --- lifecycle actions -------------------------------------------------
 
     fun runPreflight() {
-        _core.update { it.copy(busy = true, lastError = null) }
+        _core.update { it.copy(busy = true, lastError = null,
+            preflightOk = null, checks = emptyList()) }
         bridge.runJson(BackendCommand.json("preflight"), object : NexflockBridge.Listener {
             override fun onEvent(event: BackendEvent) = _core.update { reduceUi(it, event) }
-            override fun onFinished(exitCode: Int) = _core.update { it.copy(busy = false) }
+            override fun onFinished(exitCode: Int) =
+                _core.update { preflightFinished(it).copy(busy = false) }
         })
     }
 
@@ -425,7 +429,7 @@ class NexflockViewModel(app: Application) : AndroidViewModel(app) {
                 _core.update { it.copy(
                     busy = false, stopping = false, running = false,
                     lastError = if (unexpected) it.lastError
-                        ?: "The root scan stopped. Check root access, or switch to Standard in Settings."
+                        ?: ROOT_HELP
                     else it.lastError) }
             }
         }

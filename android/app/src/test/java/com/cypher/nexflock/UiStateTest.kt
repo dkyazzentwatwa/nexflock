@@ -12,6 +12,7 @@ import com.cypher.nexflock.ui.state.confidenceName
 import com.cypher.nexflock.ui.state.distanceLabel
 import com.cypher.nexflock.ui.state.feed
 import com.cypher.nexflock.ui.state.filterMatches
+import com.cypher.nexflock.ui.state.preflightFinished
 import com.cypher.nexflock.ui.state.reduceUi
 import com.cypher.nexflock.ui.state.upsertDetection
 import com.cypher.nexflock.ui.state.upsertUnknown
@@ -337,5 +338,20 @@ class UiStateTest {
             .let { upsertDetection(it,
                 det(mac = "02:00:00:00:00:02", lastSeenMs = 200L).copy(evidence = "candidate")) }
         assertEquals(listOf("01:00:00:00:00:01", "02:00:00:00:00:02"), s.feed().map { it.mac })
+    }
+
+    @Test
+    fun `a preflight that never ran says how to allow root`() {
+        val s = preflightFinished(UiState())
+        assertEquals(false, s.preflightOk)
+        assertEquals("root access", s.checks.single().name)
+        assertFalse(s.checks.single().ok)
+        assertTrue(s.checks.single().detail.contains("Superuser"))
+    }
+
+    @Test
+    fun `a preflight that reported is left alone`() {
+        val s = UiState(preflightOk = true)
+        assertEquals(s, preflightFinished(s))
     }
 }
