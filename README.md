@@ -1,88 +1,146 @@
 # nexflock
 
-See what is watching. nexflock listens for the Wi‑Fi and Bluetooth signals that
-surveillance gear broadcasts, and shows it on a radar:
+nexflock is an Android app that tells you when surveillance gear might be
+nearby. Cameras, police equipment, drones and tracking tags often send out
+Wi-Fi or Bluetooth signals. The app listens for those signals and shows what it
+recognises on a radar.
 
-| Category | Examples | How reliable |
+You don't need a rooted phone or any extra hardware.
+
+**[Download nexflock.apk](nexflock.apk?raw=true)** (Android 6 or newer)
+
+## What it can find
+
+| Type | Examples | Keep in mind |
 |---|---|---|
-| Cameras and sensors | Flock, plate readers, Raven and ShotSpotter gunshot sensors | Good for gear that transmits; many cameras are silent |
-| Police gear | Axon and other body/car cameras, vehicle routers, radios, radar, lightbars | Cameras fairly good; the rest are weak hints |
-| Drones | Remote ID broadcasts, with the drone's and operator's position | Strong when the drone broadcasts Remote ID |
-| Trackers | AirTag, Tile, SmartTag, Google tags | Alerts only when one moves with you |
-| Smart glasses | Meta / Ray-Ban, Snap, Vuzix | Finds the glasses, not whether they are recording |
+| Cameras and sensors | Flock and other license plate readers, Raven and ShotSpotter gunshot sensors | Many cameras send nothing at all |
+| Police gear | Axon and other body and car cameras, routers in police vehicles, radios, radar, lightbars | Body camera matches are fairly good. The rest are weak hints |
+| Drones | Drones that broadcast Remote ID | Shows where the drone and its pilot say they are |
+| Trackers | AirTag, Tile, SmartTag, Google tags | Only alerts you if one seems to be following you |
+| Smart glasses | Meta Ray-Ban, Snap, Vuzix | Can't tell whether they are recording |
 
-**It only listens.** It never connects to, transmits at, or interferes with
-anything it finds. A match is a clue, not proof: do not confront anyone over it,
-and follow your local law. It cannot hear police voice radio. "Nothing found"
-does not mean nothing is there.
+## Install
 
-## Two modes
+1. Open this page on your Android phone.
+2. Tap **Download nexflock.apk** above.
+3. Open the downloaded file. Android will ask you to allow installs from your
+   browser. Allow it, then tap **Install**.
+4. Open nexflock, read the three short intro cards and allow the permissions it
+   asks for.
 
-| | Standard (any Android 6+) | Rooted (NetHunter) |
-|---|---|---|
-| Bluetooth, GPS radar, sounds | yes | yes |
-| Wi‑Fi | Android's network scan: access points only, about one scan per 30 s on Android 9+ | Monitor mode: beacons and probe requests, channel hopping, pcap |
-| Exports (KML, GPX, JSON, WiGLE CSV) | share sheet | also `/sdcard/nexflock/exports/`, plus pcap |
-| nexbase feed | no | yes |
-
-Standard is the default and never runs `su`. Switch under **More → Settings**.
-Rooted mode was built for the Nexus 5 (`hammerhead`) and turns the phone's
-Wi‑Fi off while scanning.
+The app isn't on the Play Store, so your phone may warn you before installing
+it.
 
 ## Using it
 
-- **Radar:** press Start. You are in the middle; each blip is where that signal
-  was loudest, so walk around to sharpen it. Toggle compass or north-up.
-- **Sounds:** each category has its own chirp. Possible matches never chirp.
-  Tap a target and **Home in** for beeps that speed up as you get closer.
-- **Feed / Learn / More:** the list, plain-language explanations, past runs,
-  export and settings.
+Turn on Bluetooth, Wi-Fi and Location, then press **Start scanning**.
 
-Scanning stops when the screen is off, so the app keeps the screen on.
+**The radar.** You're in the middle. Each dot sits where that signal was
+strongest, so it gets more accurate as you walk around. It needs GPS, which
+works best outdoors. Until GPS locks on, your finds are listed under the radar.
 
-## Signatures
+**Sounds.** Each type has its own chirp. To track something down, tap it and
+choose **Home in**. The beeps speed up as you get closer. Turn your media volume
+up, and check that Do Not Disturb isn't silencing it.
 
-`catalog.json` is the single list of rules, read by both the backend
-(`catalog.py`) and the app (`Catalog.kt`). Sources: the flock-cube catalog, the
-IEEE OUI registry, Bluetooth SIG assigned numbers, ASTM F3411 Remote ID, and
-public field reports (RF Sentinel, alpr_detector, FlipDeFlock,
-all-cameras-are-beacons).
+**Other tabs.** *Feed* lists everything found. *Learn* explains each type in
+plain language. *More* has your past scans, export and settings.
 
-## Build
+Keep the screen on while scanning. The scan stops when the screen turns off.
+
+## How sure is it?
+
+Every find has one of three labels.
+
+| Label | What it means | Chirps? |
+|---|---|---|
+| Strong | The signal is specific to that kind of equipment | Yes |
+| Likely | A good match, such as the maker's hardware address | Yes |
+| Possible | A hint only. Ordinary devices can match too | No |
+
+Trackers are the exception. Lots of people carry them, so one only chirps after
+it has been near you for at least 10 minutes while you travelled 300 meters or
+more.
+
+## What it can't do
+
+- It can't hear police radio.
+- It can't find anything that is switched off or not transmitting.
+- Finding nothing doesn't mean nothing is there.
+- A match is a clue, not proof. Don't confront anyone over it, and follow your
+  local laws.
+
+nexflock only listens. It never connects to the things it finds and never sends
+them anything.
+
+## Privacy
+
+The app has no internet permission, so it can't upload your scans. They stay on
+your phone until you export or share them.
+
+An exported file can include the route you walked. Check before you send one to
+anybody.
+
+## Rooted mode (optional)
+
+Most people can skip this. The normal mode, called Standard, works on any
+phone. Rooted mode puts the Wi-Fi chip into monitor mode, so it also picks up
+devices that are only searching for a network, and it saves packet captures.
+
+It was built for the Nexus 5 running Kali NetHunter. To set it up:
+
+1. Get the phone rooted with NetHunter and Nexmon. The
+   [nexhunt install guide](https://github.com/dkyazzentwatwa/nexhunt/blob/main/docs/install-from-stock.md)
+   walks through it from a factory phone.
+2. On a computer with `adb`, download this project and
+   [nexhunt](https://github.com/dkyazzentwatwa/nexhunt) into the same parent
+   folder. nexflock uses some of nexhunt's code.
+3. Plug in the phone and run this from the nexflock folder:
+
+   ```bash
+   ./deploy.sh
+   ```
+
+4. In the app, go to **More**, then **Settings**, and pick **Rooted**. Allow
+   root when Magisk asks, then tap **Run preflight** to check the setup.
+
+Rooted mode turns the phone's Wi-Fi off while it scans and turns it back on when
+you stop. On the Nexus 5 it can't measure Wi-Fi signal strength, so **Home in**
+doesn't work for Wi-Fi finds there. Use Standard mode for that.
+
+## Tested on
+
+- Nexus 5, Android 6.0.1, both modes
+- Pixel XL, Android 10, not rooted
+
+It hasn't been tested on Android 11 or newer. If something breaks on your phone,
+please open an issue and say which phone and Android version you have.
+
+## Build it yourself
+
+You need the Android SDK and JDK 17 or newer. From the project folder:
 
 ```bash
-python3 -m unittest -v
+cd android && ./gradlew assembleRelease
+```
+
+The app ends up in `android/app/build/outputs/apk/release/`. It is signed with
+your own key, so uninstall the downloaded copy before installing yours.
+
+To run the tests:
+
+```bash
+python3 -m unittest
 ```
 
 ```bash
-cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew testDebugUnitTest assembleDebug lintDebug
+cd android && ./gradlew testDebugUnitTest lintDebug
 ```
 
-```bash
-adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-```
+## Where the signatures come from
 
-For Rooted mode also push the backend into the NetHunter chroot:
-
-```bash
-./deploy.sh
-```
-
-```bash
-adb shell "su -c 'chroot /data/local/nhsystem/kali-armhf /usr/bin/python3 /usr/local/bin/nhnexflock --json preflight'"
-```
-
-## Status
-
-Checked on a Nexus 5 (Android 6.0.1), in both modes: scanning, the radar with
-GPS and compass, target details, past runs, KML export with sharing, preflight,
-and Wi-Fi coming back after a Rooted scan.
-
-**Rooted mode on this Nexus 5 has no Wi-Fi signal strength.** Its monitor-mode
-frames carry no radio header, so Wi-Fi targets cannot be homed in on and sit on
-the radar where they were first heard. Bluetooth is unaffected, and Standard
-mode reports Wi-Fi strength.
-
-Not yet checked: the first-find chirps and vibration (no strong target was in
-range), a real camera, body cam or drone, a phone without root, joining a
-network again after a Rooted scan, and the GPX, JSON and CSV exports.
+Every rule lives in [`catalog.json`](catalog.json). It draws on the
+earlier flock-cube project, the IEEE hardware
+address registry, Bluetooth SIG assigned numbers, the ASTM F3411 Remote ID
+standard, and public field reports from RF Sentinel, alpr_detector, FlipDeFlock
+and all-cameras-are-beacons.

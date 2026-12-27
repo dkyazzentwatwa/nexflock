@@ -20,6 +20,10 @@ android {
 
     buildTypes {
         release {
+            // Signed with this machine's debug key so the APK installs over
+            // earlier builds. Keep ~/.android/debug.keystore: an APK signed
+            // with a different key cannot update an installed copy.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 nexflock is the suite's **passive surveillance-gear detector**: cameras, police equipment, drones,
 trackers and smart glasses, found by their Wi-Fi and Bluetooth broadcasts. It began as a port of the
-ESP32-S3 [flock-cube](https://github.com/cypher/flock-cube). **Listen only, transmits nothing.**
+ESP32-S3 flock-cube. **Listen only, transmits nothing.**
 
 Unlike its siblings it also runs without root: **Standard** mode (default, any Android 6+) uses
 Android's own Wi-Fi scan plus BLE and never runs `su`; **Rooted** mode adds the NetHunter monitor
@@ -77,6 +77,9 @@ python3 -m unittest -v                       # backend suite (28 tests)
 # Deploy (from this folder):
 ./deploy.sh                                  # sole attached device
 ANDROID_SERIAL=<serial> ./deploy.sh          # pick a device
+
+# Refresh the APK people download from GitHub (bump versionCode first):
+(cd android && ./gradlew assembleRelease) && cp android/app/build/outputs/apk/release/app-release.apk nexflock.apk
 
 # Verify on-device:
 adb shell "su -c 'chroot /data/local/nhsystem/kali-armhf /usr/bin/python3 /usr/local/bin/nhnexflock --json preflight'"
